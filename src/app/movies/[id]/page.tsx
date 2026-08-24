@@ -1,8 +1,9 @@
 'use client';
 
-import { use } from 'react';
-import { useState, useEffect } from 'react';
+import { use, useState, useEffect } from 'react';
+import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
+import { MovieCard } from '@/components/movie-card';
 
 const TIMEOUT_DURATION = 5000;
 const MAX_RETRIES = 3;
@@ -17,12 +18,39 @@ type Movie = {
   runtime: number;
   vote_average: number;
   genres: Array<{ id: number; name: string }>;
+  name?: string;
+  first_air_date?: string;
 };
 
 type VideoResult = {
   key: string;
   site: string;
   type: string;
+};
+
+const fetchWithTimeout = async (url: string, options = {}) => {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_DURATION);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    clearTimeout(timeoutId);
+    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+    return response;
+  } catch (error) {
+    clearTimeout(timeoutId);
+    throw error;
+  }
+};
+
+const fetchWithRetry = async (url: string, retries = MAX_RETRIES) => {
+  for (let i = 0; i < retries; i++) {
+    try {
+      return await fetchWithTimeout(url);
+    } catch (error) {
+      if (i === retries - 1) throw error;
+      await new Promise(resolve => setTimeout(resolve, 1000 * Math.pow(2, i)));
+    }
+  }
 };
 
 export default function MovieDetailPage({
@@ -32,12 +60,13 @@ export default function MovieDetailPage({
 }) {
   const resolvedParams = use(params);
   const movieId = resolvedParams.id;
+  
   const [movie, setMovie] = useState<Movie | null>(null);
   const [relatedMovies, setRelatedMovies] = useState<Movie[]>([]);
   const [trailer, setTrailer] = useState<VideoResult | null>(null);
-  const [isPlaying, setIsPlaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeStream, setActiveStream] = useState<'trailer' | 'vidfast' | 'vidsrc' | '2embed' | 'embedsu'>('vidfast');
+  const [isPlaying, setIsPlaying] = useState(false);
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -47,37 +76,6 @@ export default function MovieDetailPage({
   const TMDB_API_KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY;
   const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
   const TMDB_IMAGE_BASE_URL = 'https://image.tmdb.org/t/p';
-
-  const fetchWithTimeout = async (url: string, options = {}) => {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_DURATION);
-
-    try {
-      const response = await fetch(url, {
-        ...options,
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-      return response;
-    } catch (error) {
-      clearTimeout(timeoutId);
-      throw error;
-    }
-  };
-
-  const fetchWithRetry = async (url: string, retries = MAX_RETRIES) => {
-    for (let i = 0; i < retries; i++) {
-      try {
-        return await fetchWithTimeout(url);
-      } catch (error) {
-        if (i === retries - 1) throw error;
-        await new Promise(resolve => setTimeout(resolve, 1000 * Math.pow(2, i))); // Exponential backoff
-      }
-    }
-  };
 
   useEffect(() => {
     const fetchMovieDetails = async () => {
@@ -91,46 +89,30 @@ export default function MovieDetailPage({
         }
         const data = await response.json();
         setMovie(data);
-
-        // Set default stream to Vidfast
         setActiveStream('vidfast');
         setIsPlaying(false);
 
-        // Fetch related movies with genre information
+        // Fetch related movies directly without N+1 requests
         const relatedResponse = await fetchWithRetry(
-          `${TMDB_BASE_URL}/movie/${movieId}/similar?api_key=${TMDB_API_KEY}&append_to_response=details`
+          `${TMDB_BASE_URL}/movie/${movieId}/similar?api_key=${TMDB_API_KEY}`
         );
-        if (!relatedResponse) {
-          throw new Error('Failed to fetch related movies');
+        if (relatedResponse) {
+          const relatedData = await relatedResponse.json();
+          setRelatedMovies(relatedData.results || []);
         }
-        const relatedData = await relatedResponse.json();
-        
-        // Fetch full details for each related movie to get genre information
-        const relatedMoviesWithGenres = await Promise.all(
-          relatedData.results.slice(0, 8).map(async (movie: Movie) => {
-            const movieDetailsResponse = await fetchWithRetry(
-              `${TMDB_BASE_URL}/movie/${movie.id}?api_key=${TMDB_API_KEY}`
-            );
-            return movieDetailsResponse ? movieDetailsResponse.json() : null;
-          })
-        );
-        
-        setRelatedMovies(relatedMoviesWithGenres.filter(Boolean));
 
-        // Fetch movie videos (trailers)
         const videosResponse = await fetchWithRetry(
           `${TMDB_BASE_URL}/movie/${movieId}/videos?api_key=${TMDB_API_KEY}`
         );
-        if (!videosResponse) {
-          throw new Error('Failed to fetch movie videos');
+        if (videosResponse) {
+          const videosData = await videosResponse.json();
+          const trailer = videosData.results.find(
+            (video: VideoResult) =>
+              video.site === 'YouTube' &&
+              (video.type === 'Trailer' || video.type === 'Teaser')
+          );
+          setTrailer(trailer || null);
         }
-        const videosData = await videosResponse.json();
-        const trailer = videosData.results.find(
-          (video: VideoResult) =>
-            video.site === 'YouTube' &&
-            (video.type === 'Trailer' || video.type === 'Teaser')
-        );
-        setTrailer(trailer || null);
       } catch (error) {
         console.error('Error fetching movie details:', error);
         setError('Failed to load movie details. Please try again later.');
@@ -140,7 +122,7 @@ export default function MovieDetailPage({
     if (movieId) {
       fetchMovieDetails();
     }
-  }, [movieId]);
+  }, [movieId, TMDB_API_KEY]);
 
   if (error) {
     return (
@@ -171,473 +153,260 @@ export default function MovieDetailPage({
     );
   }
 
+  const getStreamUrl = () => {
+    switch (activeStream) {
+      case 'trailer':
+        return trailer ? `https://www.youtube.com/embed/${trailer.key}?autoplay=1` : '';
+      case 'vidfast':
+        return `https://vidfast.pro/movie/${movie.id}?autoPlay=true&title=true&poster=true`;
+      case 'vidsrc':
+        return `https://vidsrc.to/embed/movie/${movie.id}`;
+      case '2embed':
+        return `https://www.2embed.cc/embed/${movie.id}`;
+      case 'embedsu':
+        return `https://embed.su/embed/movie/${movie.id}`;
+      default:
+        return '';
+    }
+  };
+
+  const streamUrl = getStreamUrl();
+
   return (
-    <div className="min-h-screen">
+    <motion.div 
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      className="min-h-screen bg-[#0f1115] text-white pb-10"
+    >
       {/* Hero Section */}
       <div
-        className="relative h-[400px] bg-cover bg-center"
+        className="relative h-[400px] md:h-[500px] bg-cover bg-center"
         style={{
           backgroundImage: `url(${TMDB_IMAGE_BASE_URL}/original${movie.backdrop_path})`,
         }}
       >
-        <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0f1115] via-[#0f1115]/80 to-transparent" />
 
         <div className="container relative h-full flex items-end pb-8">
-          <div className="flex flex-col md:flex-row gap-8 items-start md:items-end relative w-full">
-            <img
+          <div className="flex flex-col md:flex-row gap-8 items-start md:items-end w-full">
+            <motion.img
+              initial={{ y: 20, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              transition={{ delay: 0.2 }}
               src={`${TMDB_IMAGE_BASE_URL}/w500${movie.poster_path}`}
               alt={movie.title}
-              className="w-48 md:w-64 rounded-lg shadow-2xl relative bottom-[-2rem] hover-effect"
+              className="hidden md:block w-48 md:w-64 rounded-xl shadow-2xl relative translate-y-16 ring-1 ring-white/10"
             />
-            <div className="space-y-6 pb-4 max-w-2xl">
-              <h1 className="text-4xl md:text-5xl font-bold">{movie.title}</h1>
-              <div className="flex flex-wrap items-center gap-4 text-gray-300 text-lg">
-                <span>{mounted ? new Date(movie.release_date).getFullYear() : ''}</span>
+            <div className="space-y-4 pb-4 md:pb-8 flex-1">
+              <motion.h1 
+                initial={{ y: 20, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ delay: 0.3 }}
+                className="text-4xl md:text-5xl font-bold text-white drop-shadow-md"
+              >
+                {movie.title}
+              </motion.h1>
+              <motion.div 
+                initial={{ y: 20, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ delay: 0.4 }}
+                className="flex flex-wrap items-center gap-3 text-gray-300 text-sm md:text-base font-medium"
+              >
+                <span>{movie.release_date ? new Date(movie.release_date).getFullYear() : 'NR'}</span>
                 <span>•</span>
                 <span>{movie.runtime} min</span>
                 <span>•</span>
-                <div className="flex items-center gap-2">
-                  <span className="text-yellow-400 text-xl">★</span>
-                  <span>{movie.vote_average.toFixed(1)}</span>
+                <div className="flex items-center gap-1.5 text-[#00e1ff]">
+                  <span>★</span>
+                  <span>{movie.vote_average ? movie.vote_average.toFixed(1) : 'NR'}</span>
                 </div>
-              </div>
-              <div className="flex flex-wrap gap-3">
-                {movie.genres.map((genre) => (
+              </motion.div>
+              <motion.div 
+                initial={{ y: 20, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                transition={{ delay: 0.5 }}
+                className="flex flex-wrap gap-2 pt-2"
+              >
+                {movie.genres?.map((genre) => (
                   <span
                     key={genre.id}
-                    className="px-4 py-1.5 rounded-full bg-primary/20 text-sm font-medium hover:bg-primary/30 transition-colors"
+                    className="px-3 py-1 rounded-md bg-white/10 text-xs font-medium backdrop-blur-sm ring-1 ring-white/20"
                   >
                     {genre.name}
                   </span>
                 ))}
-              </div>
+              </motion.div>
             </div>
-            <button
-              onClick={() => {
-                setActiveStream('vidfast');
-                const videoContainer = document.querySelector('.aspect-video');
-                if (videoContainer) {
-                  // Create and set up the Vidfast iframe
-                  const iframe = document.createElement('iframe');
-                  iframe.width = '100%';
-                  iframe.height = '100%';
-                  iframe.src = `https://vidfast.pro/movie/${movie.id}?autoPlay=true&title=true&poster=true`;
-                  iframe.title = movie.title;
-                  iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
-                  iframe.allowFullscreen = true;
-                  iframe.className = 'w-full h-full';
-                  
-                  // Replace existing content with the new iframe
-                  videoContainer.innerHTML = '';
-                  videoContainer.appendChild(iframe);
-                  
-                  // Scroll the video player into view
-                  videoContainer.scrollIntoView({ 
-                    behavior: 'smooth',
-                    block: 'center'
-                  });
-                }
-              }}
-              className="md:absolute md:bottom-0 md:right-0 mt-4 md:mt-0 w-full md:w-auto flex items-center justify-center gap-2 px-6 py-3 bg-primary rounded-lg hover:bg-primary/90 transition-all transform hover:scale-105 shadow-lg"
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ delay: 0.6 }}
+              className="pb-4 md:pb-8"
             >
-              <svg
-                className="w-5 h-5"
-                fill="currentColor"
-                viewBox="0 0 24 24"
+              <Button
+                onClick={() => {
+                  setActiveStream('vidfast');
+                  setIsPlaying(true);
+                  const player = document.getElementById('video-player');
+                  if (player) {
+                    player.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  }
+                }}
+                className="w-full md:w-auto px-8 py-6 bg-[#00e1ff] hover:bg-[#00c8e6] text-black font-bold rounded-full transition-all transform hover:scale-105 shadow-[0_0_20px_rgba(0,225,255,0.3)]"
               >
-                <path d="M8 5v14l11-7z" />
-              </svg>
-              <span>Watch Now</span>
-            </button>
+                <span className="mr-2 text-lg">▶</span> WATCH NOW
+              </Button>
+            </motion.div>
           </div>
         </div>
       </div>
 
-      {/* Content Section */}
-      <div className="container py-15 space-y-12">
-        {/* Overview */}
-        <div className="container py-6 md:py-10 space-y-3 md:space-y-4 px-4 md:px-0">
-          <h2 className="text-2xl md:text-3xl font-bold">Overview</h2>
-          <p className="text-gray-300 text-base md:text-lg leading-relaxed">
-            {movie.overview}
-          </p>
-        </div>
-
-        {/* Video Player Section */}
-        <div className="space-y-8">
-          <h2 className="text-3xl font-bold">Watch Now</h2>
-          <div className="grid grid-cols-1 gap-8">
-            {/* Trailer Player */}
-            <div className="w-full max-w-5xl mx-auto bg-secondary rounded-lg overflow-hidden card-shadow">
-              <div className="aspect-video">
-                {activeStream === 'trailer' ? (
-                  trailer && isPlaying ? (
-                    <iframe
-                      width="100%"
-                      height="100%"
-                      src={`https://www.youtube.com/embed/${trailer.key}?autoplay=1`}
-                      title="Movie Trailer"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                      className="w-full h-full"
-                    />
-                  ) : (
+      {/* Main Content Area */}
+      <div className="container mt-8 md:mt-24 space-y-12">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+          {/* Left Column (Video Player + Tabs + Overview) */}
+          <div className="lg:col-span-2 space-y-8">
+            <div id="video-player" className="space-y-4">
+              <div className="w-full bg-black/50 rounded-xl overflow-hidden ring-1 ring-white/10 shadow-2xl">
+                <div className="aspect-video relative">
+                  {!isPlaying ? (
                     <div
-                      className="w-full h-full bg-cover bg-center relative group cursor-pointer hover-effect"
+                      className="absolute inset-0 bg-cover bg-center cursor-pointer group"
                       style={{
                         backgroundImage: `url(${TMDB_IMAGE_BASE_URL}/original${movie.backdrop_path})`,
                       }}
-                      onClick={() => {
-                        if (activeStream === 'trailer' && trailer) {
-                          setIsPlaying(true);
-                          const videoContainer = document.querySelector('.aspect-video');
-                          if (videoContainer) {
-                            const iframe = document.createElement('iframe');
-                            iframe.width = '100%';
-                            iframe.height = '100%';
-                            iframe.src = `https://www.youtube.com/embed/${trailer.key}?autoplay=1`;
-                            iframe.title = movie.title;
-                            iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
-                            iframe.allowFullscreen = true;
-                            iframe.className = 'w-full h-full';
-                            videoContainer.innerHTML = '';
-                            videoContainer.appendChild(iframe);
-                          }
-                        } else {
-                          // Handle streaming sources
-                          const videoContainer = document.querySelector('.aspect-video');
-                          if (videoContainer) {
-                            const iframe = document.createElement('iframe');
-                            iframe.width = '100%';
-                            iframe.height = '100%';
-                            
-                            // Set source based on active stream
-                            switch(activeStream) {
-                              case 'vidfast':
-                                iframe.src = `https://vidfast.pro/movie/${movie.id}?autoPlay=true&title=true&poster=true`;
-                                break;
-                              case 'vidsrc':
-                                iframe.src = `https://vidsrc.to/embed/movie/${movie.id}`;
-                                break;
-                              case '2embed':
-                                iframe.src = `https://www.2embed.cc/embed/${movie.id}`;
-                                break;
-                              case 'embedsu':
-                                iframe.src = `https://embed.su/embed/movie/${movie.id}`;
-                                break;
-                            }
-                            
-                            iframe.title = movie.title;
-                            iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
-                            iframe.allowFullscreen = true;
-                            iframe.className = 'w-full h-full';
-                            videoContainer.innerHTML = '';
-                            videoContainer.appendChild(iframe);
-                          }
-                        }
-                      }}
+                      onClick={() => setIsPlaying(true)}
                     >
-                      <div className="absolute inset-0 bg-black/50 flex items-center justify-center group-hover:bg-black/60 transition-colors">
-                        <div 
-                          className="w-20 h-20 rounded-full bg-primary/90 flex items-center justify-center transform group-hover:scale-110 transition-transform cursor-pointer"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setIsPlaying(true);
-                            const videoContainer = document.querySelector('.aspect-video');
-                            if (videoContainer && trailer) {
-                              const iframe = document.createElement('iframe');
-                              iframe.width = '100%';
-                              iframe.height = '100%';
-                              iframe.src = `https://www.youtube.com/embed/${trailer.key}?autoplay=1`;
-                              iframe.title = movie.title;
-                              iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
-                              iframe.allowFullscreen = true;
-                              iframe.className = 'w-full h-full';
-                              videoContainer.innerHTML = '';
-                              videoContainer.appendChild(iframe);
-                            }
-                          }}
+                      <div className="absolute inset-0 bg-black/60 flex items-center justify-center group-hover:bg-black/50 transition-colors">
+                        <motion.div 
+                          whileHover={{ scale: 1.1 }}
+                          whileTap={{ scale: 0.9 }}
+                          className="w-20 h-20 rounded-full bg-[#00e1ff] flex items-center justify-center text-black shadow-[0_0_30px_rgba(0,225,255,0.5)]"
                         >
-                          <svg
-                            className="w-10 h-10 text-white"
-                            fill="currentColor"
-                            viewBox="0 0 24 24"
-                          >
+                          <svg className="w-10 h-10 ml-1" fill="currentColor" viewBox="0 0 24 24">
                             <path d="M8 5v14l11-7z" />
                           </svg>
-                        </div>
+                        </motion.div>
                       </div>
                     </div>
-                  )
-                ) : (
-                  <div
-                    className="w-full h-full bg-cover bg-center relative group cursor-pointer hover-effect"
-                    style={{
-                      backgroundImage: `url(${TMDB_IMAGE_BASE_URL}/original${movie.backdrop_path})`,
-                    }}
+                  ) : streamUrl ? (
+                    <iframe
+                      key={streamUrl}
+                      src={streamUrl}
+                      title={movie.title}
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                      className="w-full h-full absolute inset-0 border-0"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center bg-zinc-900 text-gray-400">
+                      Stream source not available
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Server Tabs */}
+              <div className="flex flex-wrap gap-2 p-4 bg-white/5 rounded-xl backdrop-blur-sm ring-1 ring-white/10">
+                <div className="w-full text-sm font-medium text-gray-400 mb-2 px-1 flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
+                  Select Server
+                </div>
+                {[
+                  { id: 'vidfast', label: 'Vidfast (HD)' },
+                  { id: 'embedsu', label: 'Embed.su' },
+                  { id: 'vidsrc', label: 'Vidsrc' },
+                  { id: '2embed', label: '2embed' },
+                  { id: 'trailer', label: 'Trailer' }
+                ].map((tab) => (
+                  <Button
+                    key={tab.id}
+                    variant={activeStream === tab.id ? 'default' : 'ghost'}
                     onClick={() => {
-                      if (activeStream === 'trailer' && trailer) {
-                        setIsPlaying(true);
-                        const videoContainer = document.querySelector('.aspect-video');
-                        if (videoContainer) {
-                          const iframe = document.createElement('iframe');
-                          iframe.width = '100%';
-                          iframe.height = '100%';
-                          iframe.src = `https://www.youtube.com/embed/${trailer.key}?autoplay=1`;
-                          iframe.title = movie.title;
-                          iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
-                          iframe.allowFullscreen = true;
-                          iframe.className = 'w-full h-full';
-                          videoContainer.innerHTML = '';
-                          videoContainer.appendChild(iframe);
-                        }
-                      } else {
-                        // Handle streaming sources
-                        const videoContainer = document.querySelector('.aspect-video');
-                        if (videoContainer) {
-                          const iframe = document.createElement('iframe');
-                          iframe.width = '100%';
-                          iframe.height = '100%';
-                          
-                          // Set source based on active stream
-                          switch(activeStream) {
-                            case 'vidfast':
-                              iframe.src = `https://vidfast.pro/movie/${movie.id}?autoPlay=true&title=true&poster=true`;
-                              break;
-                            case 'vidsrc':
-                              iframe.src = `https://vidsrc.to/embed/movie/${movie.id}`;
-                              break;
-                            case '2embed':
-                              iframe.src = `https://www.2embed.cc/embed/${movie.id}`;
-                              break;
-                            case 'embedsu':
-                              iframe.src = `https://embed.su/embed/movie/${movie.id}`;
-                              break;
-                          }
-                          
-                          iframe.title = movie.title;
-                          iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
-                          iframe.allowFullscreen = true;
-                          iframe.className = 'w-full h-full';
-                          videoContainer.innerHTML = '';
-                          videoContainer.appendChild(iframe);
-                        }
-                      }
+                      setActiveStream(tab.id as 'trailer' | 'vidfast' | 'vidsrc' | '2embed' | 'embedsu');
+                      setIsPlaying(true);
                     }}
+                    className={`rounded-full px-5 transition-all ${
+                      activeStream === tab.id 
+                        ? (tab.id === 'trailer' ? 'bg-red-600 hover:bg-red-700 text-white' : 'bg-[#00e1ff] hover:bg-[#00c8e6] text-black font-semibold')
+                        : 'bg-white/5 hover:bg-white/10 text-gray-300'
+                    }`}
                   >
-                    <div className="absolute inset-0 bg-black/50 flex items-center justify-center group-hover:bg-black/60 transition-colors">
-                      <div className="w-20 h-20 rounded-full bg-primary/90 flex items-center justify-center transform group-hover:scale-110 transition-transform">
-                        <svg
-                          className="w-10 h-10 text-white"
-                          fill="currentColor"
-                          viewBox="0 0 24 24"
-                        >
-                          <path d="M8 5v14l11-7z" />
-                        </svg>
-                      </div>
-                    </div>
-                  </div>
-                )}
+                    {tab.label}
+                  </Button>
+                ))}
               </div>
             </div>
 
-            {/* Streaming Options */}
-            <div className="w-full max-w-5xl mx-auto">
-              <div className="flex flex-wrap justify-center gap-1 md:gap-2">
-                <Button 
-                  className={`px-2 py-1 md:px-4 md:py-1.5 text-xs md:text-sm rounded-full transition-all duration-200 ${activeStream === 'trailer' ? 'bg-red-600 text-primary-foreground ring-2 ring-red-600 ring-offset-2 ring-offset-background hover:bg-red-700 scale-105' : 'hover:bg-red-600/90 hover:text-primary-foreground'}`}
-                  variant={activeStream === 'trailer' ? 'default' : 'outline'}
-                  onClick={() => {
-                    setActiveStream('trailer');
-                    const videoContainer = document.querySelector('.aspect-video');
-                    if (videoContainer) {
-                      videoContainer.innerHTML = '';
-                      if (trailer) {
-                        const iframe = document.createElement('iframe');
-                        iframe.width = '100%';
-                        iframe.height = '100%';
-                        iframe.src = `https://www.youtube.com/embed/${trailer.key}?autoplay=1`;
-                        iframe.title = movie.title;
-                        iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
-                        iframe.allowFullscreen = true;
-                        iframe.className = 'w-full h-full';
-                        videoContainer.appendChild(iframe);
-                      } else {
-                        // If no trailer available, show a message
-                        const message = document.createElement('div');
-                        message.className = 'w-full h-full flex items-center justify-center bg-secondary text-secondary-foreground';
-                        message.textContent = 'No trailer available';
-                        videoContainer.appendChild(message);
-                      }
-                      videoContainer.scrollIntoView({ 
-                        behavior: 'smooth',
-                        block: 'center'
-                      });
-                    }
-                  }}
-                >
-                  Trailer
-                </Button>
-                <Button 
-                  className={`px-2 py-1 md:px-4 md:py-1.5 text-xs md:text-sm rounded-full transition-all duration-200 ${activeStream === 'vidfast' ? 'bg-primary text-primary-foreground ring-2 ring-primary ring-offset-2 ring-offset-background scale-105 shadow-lg' : 'hover:bg-primary/90'}`}
-                  variant={activeStream === 'vidfast' ? 'default' : 'outline'}
-                  onClick={() => {
-                    setActiveStream('vidfast');
-                    const videoContainer = document.querySelector('.aspect-video');
-                    if (videoContainer) {
-                      const iframe = document.createElement('iframe');
-                      iframe.width = '100%';
-                      iframe.height = '100%';
-                      iframe.src = `https://vidfast.pro/movie/${movie.id}?autoPlay=true&title=true&poster=true`;
-                      iframe.title = movie.title;
-                      iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
-                      iframe.allowFullscreen = true;
-                      iframe.className = 'w-full h-full';
-                      
-                      videoContainer.innerHTML = '';
-                      videoContainer.appendChild(iframe);
-                      videoContainer.scrollIntoView({ 
-                        behavior: 'smooth',
-                        block: 'center'
-                      });
-                    }
-                  }}
-                >
-                  Vidfast
-                </Button>
-                <Button 
-                  className={`px-2 py-1 md:px-4 md:py-1.5 text-xs md:text-sm rounded-full transition-all duration-200 ${activeStream === 'embedsu' ? 'bg-primary text-primary-foreground ring-2 ring-primary ring-offset-2 ring-offset-background scale-105 shadow-lg' : 'hover:bg-primary/90'}`}
-                  variant={activeStream === 'embedsu' ? 'default' : 'outline'}
-                  onClick={() => {
-                    setActiveStream('embedsu');
-                    const videoContainer = document.querySelector('.aspect-video');
-                    if (videoContainer) {
-                      const iframe = document.createElement('iframe');
-                      iframe.width = '100%';
-                      iframe.height = '100%';
-                      iframe.src = `https://embed.su/embed/movie/${movie.id}`;
-                      iframe.title = movie.title;
-                      iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
-                      iframe.allowFullscreen = true;
-                      iframe.className = 'w-full h-full';
-                      
-                      videoContainer.innerHTML = '';
-                      videoContainer.appendChild(iframe);
-                      videoContainer.scrollIntoView({ 
-                        behavior: 'smooth',
-                        block: 'center'
-                      });
-                    }
-                  }}
-                >
-                  Embed.su
-                </Button>
-                <Button 
-                  className={`px-2 py-1 md:px-4 md:py-1.5 text-xs md:text-sm rounded-full transition-all duration-200 ${activeStream === 'vidsrc' ? 'bg-primary text-primary-foreground ring-2 ring-primary ring-offset-2 ring-offset-background scale-105 shadow-lg' : 'hover:bg-primary/90'}`}
-                  variant={activeStream === 'vidsrc' ? 'default' : 'outline'}
-                  onClick={() => {
-                    setActiveStream('vidsrc');
-                    const videoContainer = document.querySelector('.aspect-video');
-                    if (videoContainer) {
-                      const iframe = document.createElement('iframe');
-                      iframe.width = '100%';
-                      iframe.height = '100%';
-                      iframe.src = `https://vidsrc.to/embed/movie/${movie.id}`;
-                      iframe.title = movie.title;
-                      iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
-                      iframe.allowFullscreen = true;
-                      iframe.className = 'w-full h-full';
-                      
-                      videoContainer.innerHTML = '';
-                      videoContainer.appendChild(iframe);
-                      videoContainer.scrollIntoView({ 
-                        behavior: 'smooth',
-                        block: 'center'
-                      });
-                    }
-                  }}
-                >
-                  Vidsrc
-                </Button>
-                <Button 
-                  className={`px-2 py-1 md:px-4 md:py-1.5 text-xs md:text-sm rounded-full transition-all duration-200 ${activeStream === '2embed' ? 'bg-primary text-primary-foreground ring-2 ring-primary ring-offset-2 ring-offset-background scale-105 shadow-lg' : 'hover:bg-primary/90'}`}
-                  variant={activeStream === '2embed' ? 'default' : 'outline'}
-                  onClick={() => {
-                    setActiveStream('2embed');
-                    const videoContainer = document.querySelector('.aspect-video');
-                    if (videoContainer) {
-                      const iframe = document.createElement('iframe');
-                      iframe.width = '100%';
-                      iframe.height = '100%';
-                      iframe.src = `https://www.2embed.cc/embed/${movie.id}`;
-                      iframe.title = movie.title;
-                      iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture';
-                      iframe.allowFullscreen = true;
-                      iframe.className = 'w-full h-full';
-                      
-                      videoContainer.innerHTML = '';
-                      videoContainer.appendChild(iframe);
-                      videoContainer.scrollIntoView({ 
-                        behavior: 'smooth',
-                        block: 'center'
-                      });
-                    }
-                  }}
-                >
-                  2embed
-                </Button>
-              </div>
+            {/* Overview */}
+            <div className="bg-white/5 rounded-xl p-6 ring-1 ring-white/10 backdrop-blur-sm">
+              <h2 className="text-2xl font-bold mb-4 flex items-center gap-2">
+                <span className="w-1 h-6 bg-[#00e1ff] rounded-full"></span>
+                Storyline
+              </h2>
+              <p className="text-gray-300 leading-relaxed text-lg">
+                {movie.overview}
+              </p>
             </div>
           </div>
-        </div>
-        {/* Related Movies */}
-        <div className="space-y-8">
-          <h2 className="text-3xl font-bold">Related Movies</h2>
-          <div className="overflow-x-auto pb-4">
-            <div className="flex gap-4">
-              {movie.genres.slice(0, 2).map((genre) => (
-                <div key={genre.id} className="space-y-4">
-                  <h3 className="text-xl font-semibold">{genre.name}</h3>
-                  <div className="flex gap-4">
-                    {relatedMovies
-                      .filter((m: Movie) => 
-                        m.genres && Array.isArray(m.genres) && 
-                        m.genres.some((g: { id: number }) => g.id === genre.id) && 
-                        m.id !== movie.id
-                      )
-                      .slice(0, 4)
-                      .map((relatedMovie: Movie) => (
-                        <div
-                          key={relatedMovie.id}
-                          className="w-48 group relative overflow-hidden rounded-lg card-shadow cursor-pointer flex-shrink-0"
-                          onClick={() => window.location.href = `/movies/${relatedMovie.id}`}
-                        >
-                          <img
-                            src={`${TMDB_IMAGE_BASE_URL}/w500${relatedMovie.poster_path}`}
-                            alt={relatedMovie.title}
-                            className="w-full aspect-[2/3] object-cover transition-transform duration-200 group-hover:scale-105"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-background to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100">
-                            <div className="absolute bottom-0 p-3 space-y-1">
-                              <h4 className="font-bold text-sm">{relatedMovie.title}</h4>
-                              <p className="text-xs text-gray-300">
-                                {new Date(relatedMovie.release_date).getFullYear()}
-                              </p>
-                              <div className="flex items-center gap-1">
-                                <span className="text-yellow-400 text-xs">★</span>
-                                <span className="text-xs">{relatedMovie.vote_average.toFixed(1)}</span>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                  </div>
-                </div>
+
+          {/* Right Column (More like this Sidebar) */}
+          <div className="space-y-6">
+            <h2 className="text-xl font-bold flex items-center gap-2">
+              <span className="w-1 h-5 bg-[#00e1ff] rounded-full"></span>
+              More Like This
+            </h2>
+            <div className="grid grid-cols-2 gap-4">
+              {relatedMovies.slice(0, 6).map((rm, i) => (
+                <motion.div
+                  key={rm.id}
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.1 * i }}
+                >
+                  <MovieCard
+                    id={rm.id}
+                    title={rm.title || rm.name || ''}
+                    posterPath={rm.poster_path}
+                    rating={rm.vote_average || 0}
+                    releaseDate={rm.release_date || rm.first_air_date}
+                    type="movie"
+                  />
+                </motion.div>
               ))}
             </div>
           </div>
         </div>
+
+        {/* For You Section */}
+        {relatedMovies.length > 6 && (
+          <div className="space-y-6 pt-8 border-t border-white/10">
+            <h2 className="text-2xl font-bold flex items-center gap-2">
+              <span className="w-1 h-6 bg-[#00e1ff] rounded-full"></span>
+              Recommended For You
+            </h2>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4">
+              {relatedMovies.slice(6, 18).map((rm, i) => (
+                <motion.div
+                  key={rm.id}
+                  initial={{ opacity: 0, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ delay: 0.05 * i }}
+                >
+                  <MovieCard
+                    id={rm.id}
+                    title={rm.title || rm.name || ''}
+                    posterPath={rm.poster_path}
+                    rating={rm.vote_average || 0}
+                    releaseDate={rm.release_date || rm.first_air_date}
+                    type="movie"
+                  />
+                </motion.div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
-    </div>
+    </motion.div>
   );
 }

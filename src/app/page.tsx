@@ -6,220 +6,223 @@ import { Autoplay, Navigation, Pagination } from 'swiper/modules';
 import 'swiper/css';
 import 'swiper/css/navigation';
 import 'swiper/css/pagination';
+import { MovieCard } from '@/components/movie-card';
+import { motion } from 'framer-motion';
+import Link from 'next/link';
+import { ChevronRight } from 'lucide-react';
 
 interface Movie {
   id: number;
   title: string;
+  name?: string;
   overview: string;
   poster_path: string;
   backdrop_path: string;
   release_date: string;
+  first_air_date?: string;
   vote_average: number;
+  media_type?: string;
 }
-
-const TIMEOUT_DURATION = 10000; // 10 seconds timeout
-const MAX_RETRIES = 3;
 
 const TMDB_API_KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY;
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 const TMDB_IMAGE_BASE_URL = 'https://image.tmdb.org/t/p';
 
-if (!TMDB_API_KEY) {
-  console.error('TMDB API key is not configured. Please check your environment variables.');
+function SectionHeader({ title, href }: { title: string; href?: string }) {
+  return (
+    <div className="flex items-center justify-between mb-5">
+      <h2 className="text-xl md:text-2xl font-bold">{title}</h2>
+      {href && (
+        <Link href={href} className="flex items-center gap-1 text-sm text-primary hover:text-primary/80 transition-colors font-medium">
+          See all <ChevronRight className="h-4 w-4" />
+        </Link>
+      )}
+    </div>
+  );
 }
 
-interface FetchOptions extends RequestInit {
-  headers?: HeadersInit;
+function MovieRow({ title, movies, type = 'movie', href }: { title: string; movies: Movie[]; type?: 'movie' | 'tv'; href?: string }) {
+  if (!movies.length) return null;
+  return (
+    <section className="py-4">
+      <SectionHeader title={title} href={href} />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7">
+        {movies.slice(0, 14).map((movie, index) => (
+          <MovieCard
+            key={movie.id}
+            id={movie.id}
+            title={movie.title || movie.name || 'Untitled'}
+            posterPath={movie.poster_path}
+            rating={movie.vote_average || 0}
+            releaseDate={movie.release_date || movie.first_air_date}
+            type={type}
+            isPremium={(movie.vote_average || 0) > 7.5}
+            index={index}
+          />
+        ))}
+      </div>
+    </section>
+  );
 }
 
-const fetchWithTimeout = async (url: string, options: FetchOptions = {}) => {
-  if (!TMDB_API_KEY) {
-    throw new Error('TMDB API key is not configured');
-  }
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_DURATION);
-
-  try {
-    const response = await fetch(url, {
-      ...options,
-      signal: controller.signal,
-      headers: {
-        'Authorization': `Bearer ${TMDB_API_KEY}`,
-        'Content-Type': 'application/json',
-        ...options.headers,
-      },
-    });
-    clearTimeout(timeoutId);
-    
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(`HTTP error! status: ${response.status}, message: ${errorData.status_message || 'Unknown error'}`);
-    }
-    return response;
-  } catch (error: unknown) {
-    clearTimeout(timeoutId);
-    if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error('Request timed out');
-    }
-    throw error;
-  }
-};
-
-const fetchWithRetry = async (url: string, retries = MAX_RETRIES) => {
-  for (let i = 0; i < retries; i++) {
-    try {
-      return await fetchWithTimeout(url);
-    } catch (error) {
-      if (i === retries - 1) throw error;
-      await new Promise(resolve => setTimeout(resolve, 1000 * Math.pow(2, i))); // Exponential backoff
-    }
-  }
-};
+function SkeletonRow() {
+  return (
+    <section className="py-4">
+      <div className="h-7 w-48 skeleton mb-5" />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7">
+        {Array.from({ length: 7 }).map((_, i) => (
+          <div key={i} className="space-y-2">
+            <div className="aspect-[2/3] skeleton" />
+            <div className="h-4 w-3/4 skeleton" />
+            <div className="h-3 w-1/2 skeleton" />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
 
 export default function Home() {
   const [trendingMovies, setTrendingMovies] = useState<Movie[]>([]);
-  const [movies, setMovies] = useState<Movie[]>([]);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [error, setError] = useState<string | null>(null);
+  const [popularMovies, setPopularMovies] = useState<Movie[]>([]);
+  const [topRatedMovies, setTopRatedMovies] = useState<Movie[]>([]);
+  const [nowPlayingMovies, setNowPlayingMovies] = useState<Movie[]>([]);
+  const [popularTV, setPopularTV] = useState<Movie[]>([]);
+  const [topRatedTV, setTopRatedTV] = useState<Movie[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [mounted, setMounted] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    setMounted(true);
+    const fetchAll = async () => {
+      if (!TMDB_API_KEY) {
+        setError('TMDB API key is not configured.');
+        setIsLoading(false);
+        return;
+      }
+      try {
+        const endpoints = [
+          `${TMDB_BASE_URL}/trending/movie/week?api_key=${TMDB_API_KEY}`,
+          `${TMDB_BASE_URL}/movie/popular?api_key=${TMDB_API_KEY}`,
+          `${TMDB_BASE_URL}/movie/top_rated?api_key=${TMDB_API_KEY}`,
+          `${TMDB_BASE_URL}/movie/now_playing?api_key=${TMDB_API_KEY}`,
+          `${TMDB_BASE_URL}/tv/popular?api_key=${TMDB_API_KEY}`,
+          `${TMDB_BASE_URL}/tv/top_rated?api_key=${TMDB_API_KEY}`,
+        ];
+        const responses = await Promise.all(endpoints.map(url => fetch(url)));
+        const data = await Promise.all(responses.map(r => r.json()));
+
+        setTrendingMovies(data[0].results || []);
+        setPopularMovies(data[1].results || []);
+        setTopRatedMovies(data[2].results || []);
+        setNowPlayingMovies(data[3].results || []);
+        setPopularTV(data[4].results || []);
+        setTopRatedTV(data[5].results || []);
+      } catch (err) {
+        console.error('Error fetching data:', err);
+        setError('Failed to load content. Please try again later.');
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    fetchAll();
   }, []);
 
-  const fetchTrendingMovies = async () => {
-    try {
-      setError(null);
-      setIsLoading(true);
-      const response = await fetchWithRetry(
-        `${TMDB_BASE_URL}/trending/movie/week?api_key=${TMDB_API_KEY}&page=${currentPage}`
-      );
-      if (!response) {
-        throw new Error('Failed to fetch trending movies');
-      }
-      const data = await response.json();
-      setTrendingMovies(data.results);
-      setTotalPages(data.total_pages);
-    } catch (error) {
-      console.error('Error fetching trending movies:', error);
-      setError('Failed to load trending movies. Please try again later.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-  
-  useEffect(() => {
-    fetchTrendingMovies();
-  }, [currentPage]);
+  if (error) {
+    return (
+      <div className="container py-20 text-center">
+        <div className="glass-card p-8 max-w-md mx-auto">
+          <p className="text-red-400 font-medium mb-4">{error}</p>
+          <button onClick={() => window.location.reload()} className="px-6 py-2 bg-primary text-primary-foreground rounded-full font-semibold hover:bg-primary/90 transition-colors">
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen">
-      {/* Featured Movies Slider */}
-      <section className="relative mb-12">
-        <Swiper
-          modules={[Autoplay, Navigation, Pagination]}
-          navigation
-          pagination={{ clickable: true }}
-          autoplay={{ delay: 5000, disableOnInteraction: false }}
-          className="aspect-[2/1] w-full max-h-[70vh] rounded-xl overflow-hidden [&_.swiper-button-next]:scale-[0.6] [&_.swiper-button-prev]:scale-[0.6] md:[&_.swiper-button-next]:scale-100 md:[&_.swiper-button-prev]:scale-100 [&_.swiper-button-next]:w-[30px] [&_.swiper-button-prev]:w-[30px] md:[&_.swiper-button-next]:w-[44px] md:[&_.swiper-button-prev]:w-[44px] [&_.swiper-button-next]:h-[30px] [&_.swiper-button-prev]:h-[30px] md:[&_.swiper-button-next]:h-[44px] md:[&_.swiper-button-prev]:h-[44px] [&_.swiper-button-next]:after:text-sm [&_.swiper-button-prev]:after:text-sm md:[&_.swiper-button-next]:after:text-xl md:[&_.swiper-button-prev]:after:text-xl [&_.swiper-pagination-bullet]:bg-gray-400 [&_.swiper-pagination-bullet-active]:bg-white"
-        >
-          {trendingMovies.slice(0, 5).map((movie) => (
-            <SwiperSlide key={movie.id}>
-              <div
-                className="relative h-full w-full cursor-pointer"
-                onClick={() => window.location.href = `/movies/${movie.id}`}
-              >
-                <img
-                  src={`${TMDB_IMAGE_BASE_URL}/original${movie.backdrop_path}`}
-                  alt={movie.title}
-                  className="h-full w-full object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent">
-                  <div className="absolute bottom-0 left-0 right-0 p-6 md:p-8">
-                    <div className="container max-w-screen-xl mx-auto">
-                      <h2 className="mb-3 text-3xl md:text-4xl font-bold">{movie.title}</h2>
-                      <p className="mb-4 max-w-lg text-base md:text-lg text-gray-200 line-clamp-2 md:line-clamp-3">{movie.overview}</p>
-                      <button
-                        className="absolute bottom-2 right-2 md:bottom-2 md:right-4 flex items-center gap-1 md:gap-2 rounded-lg bg-primary px-2 py-1.5 md:px-5 md:py-2.5 text-xs md:text-base font-semibold text-primary-foreground transition-all hover:bg-primary/90 hover:scale-[1.01] md:hover:scale-105 shadow-lg"
-                        onClick={() => window.location.href = `/movies/${movie.id}`}
-                      >
-                        <svg className="h-4 w-4 md:h-5 md:w-5" fill="currentColor" viewBox="0 0 24 24">
-                          <path d="M8 5v14l11-7z" />
-                        </svg>
-                        Watch Now
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </SwiperSlide>
-          ))}
-        </Swiper>
-      </section>
-
-      {/* Movies List Section */}
-      <section className="container py-8 space-y-6">
-        <h1 className="text-4xl font-bold">Trending This Week</h1>
-        <div className="grid grid-cols-2 gap-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-          {trendingMovies.map((movie) => (
-            <div
-              key={movie.id}
-              className="group relative overflow-hidden rounded-modern card-shadow cursor-pointer"
-              onClick={() => window.location.href = `/movies/${movie.id}`}
-            >
-              <img
-                src={`${TMDB_IMAGE_BASE_URL}/w500${movie.poster_path}`}
-                alt={movie.title}
-                className="aspect-[2/3] w-full object-cover transition-transform duration-200 group-hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-background to-transparent opacity-0 transition-opacity duration-200 group-hover:opacity-100">
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <div className="w-14 h-14 rounded-full bg-primary flex items-center justify-center transform scale-0 transition-transform duration-200 group-hover:scale-100 hover:bg-primary/80">
-                    <svg
-                      className="w-8 h-8 text-white"
-                      fill="currentColor"
-                      viewBox="0 0 24 24"
+    <motion.div
+      className="min-h-screen"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.4 }}
+    >
+      {/* Hero Slider */}
+      {trendingMovies.length > 0 && (
+        <section className="relative mb-8">
+          <Swiper
+            modules={[Autoplay, Navigation, Pagination]}
+            navigation
+            pagination={{ clickable: true }}
+            autoplay={{ delay: 6000, disableOnInteraction: false }}
+            loop
+            className="aspect-[2.2/1] w-full max-h-[65vh] rounded-xl overflow-hidden [&_.swiper-button-next]:text-white/70 [&_.swiper-button-prev]:text-white/70 [&_.swiper-button-next]:scale-75 [&_.swiper-button-prev]:scale-75 [&_.swiper-pagination-bullet]:bg-white/40 [&_.swiper-pagination-bullet-active]:bg-primary"
+          >
+            {trendingMovies.slice(0, 6).map((movie) => (
+              <SwiperSlide key={movie.id}>
+                <Link href={`/movies/${movie.id}`} className="relative block h-full w-full">
+                  <img
+                    src={`${TMDB_IMAGE_BASE_URL}/original${movie.backdrop_path}`}
+                    alt={movie.title}
+                    className="h-full w-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-background via-background/30 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-r from-background/80 via-transparent to-transparent" />
+                  <div className="absolute bottom-0 left-0 right-0 p-6 md:p-10">
+                    <motion.div
+                      initial={{ opacity: 0, y: 20 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.6, delay: 0.2 }}
+                      className="max-w-2xl space-y-3"
                     >
-                      <path d="M8 5v14l11-7z" />
-                    </svg>
+                      <h2 className="text-3xl md:text-5xl font-extrabold tracking-tight drop-shadow-2xl leading-tight">
+                        {movie.title}
+                      </h2>
+                      <p className="text-sm md:text-base text-gray-200 line-clamp-2 font-medium drop-shadow-md max-w-xl">
+                        {movie.overview}
+                      </p>
+                      <div className="flex items-center gap-3 pt-1">
+                        <span className="button-glow inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/25 hover:shadow-primary/40 transition-all">
+                          <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+                          Watch Now
+                        </span>
+                        <span className="text-amber-400 font-bold text-sm flex items-center gap-1">
+                          ★ {(movie.vote_average || 0).toFixed(1)}
+                        </span>
+                      </div>
+                    </motion.div>
                   </div>
-                </div>
-                <div className="absolute bottom-0 p-4 space-y-2">
-                  <h3 className="font-bold">{movie.title}</h3>
-                  <p className="text-sm text-gray-200">
-                    {mounted ? new Date(movie.release_date).getFullYear() : ''}
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <span className="text-yellow-400">★</span>
-                    <span>{movie.vote_average.toFixed(1)}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+                </Link>
+              </SwiperSlide>
+            ))}
+          </Swiper>
+        </section>
+      )}
 
-        {/* Pagination */}
-        <div className="mt-8 flex justify-center gap-2">
-          <button
-            onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-            disabled={currentPage === 1}
-            className="rounded-md bg-primary px-4 py-2 text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-          >
-            Previous
-          </button>
-          <button
-            onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
-            disabled={currentPage === totalPages}
-            className="rounded-md bg-primary px-4 py-2 text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-          >
-            Next
-          </button>
-        </div>
-      </section>
-    </div>
+      {/* Content Sections */}
+      <div className="container space-y-8 pb-12">
+        {isLoading ? (
+          <>
+            <SkeletonRow />
+            <SkeletonRow />
+            <SkeletonRow />
+          </>
+        ) : (
+          <>
+            <MovieRow title="🔥 Trending This Week" movies={trendingMovies} href="/movies" />
+            <div className="section-divider" />
+            <MovieRow title="🍿 Now Playing in Theaters" movies={nowPlayingMovies} href="/movies" />
+            <div className="section-divider" />
+            <MovieRow title="⭐ Top Rated Movies" movies={topRatedMovies} href="/movies" />
+            <div className="section-divider" />
+            <MovieRow title="📺 Popular TV Shows" movies={popularTV} type="tv" href="/tv-shows" />
+            <div className="section-divider" />
+            <MovieRow title="🏆 Top Rated TV Shows" movies={topRatedTV} type="tv" href="/tv-shows" />
+            <div className="section-divider" />
+            <MovieRow title="🎬 Popular Movies" movies={popularMovies} href="/movies" />
+          </>
+        )}
+      </div>
+    </motion.div>
   );
 }

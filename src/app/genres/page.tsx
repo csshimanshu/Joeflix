@@ -45,7 +45,7 @@ export default function GenresPage() {
     };
 
     fetchGenres();
-  }, []);
+  }, [TMDB_API_KEY]);
 
   useEffect(() => {
     if (selectedGenre) {
@@ -64,7 +64,7 @@ export default function GenresPage() {
 
       fetchMoviesByGenre();
     }
-  }, [selectedGenre, currentPage]);
+  }, [selectedGenre, currentPage, TMDB_API_KEY]);
 
   return (
     <div className="container py-8 space-y-6">

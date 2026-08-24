@@ -1,7 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Metadata } from 'next';
+import { useEffect, useState, use } from 'react';
 import { getGenres, type Genre } from '@/lib/genres';
 
 interface Movie {
@@ -21,8 +20,9 @@ const TMDB_IMAGE_BASE_URL = 'https://image.tmdb.org/t/p';
 export default function CategoryPage({
   params,
 }: {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }) {
+  const resolvedParams = use(params);
   const [movies, setMovies] = useState<Movie[]>([]);
   const [genre, setGenre] = useState<Genre | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
@@ -33,11 +33,11 @@ export default function CategoryPage({
   useEffect(() => {
     const loadGenre = async () => {
       const genres = await getGenres();
-      const currentGenre = genres.find(g => g.id === parseInt(params.id));
+      const currentGenre = genres.find(g => g.id === parseInt(resolvedParams.id));
       setGenre(currentGenre || null);
     };
     loadGenre();
-  }, [params.id]);
+  }, [resolvedParams.id]);
 
   useEffect(() => {
     const fetchMoviesByGenre = async () => {
@@ -45,7 +45,7 @@ export default function CategoryPage({
         setError(null);
         setIsLoading(true);
         const response = await fetch(
-          `${TMDB_BASE_URL}/discover/movie?api_key=${TMDB_API_KEY}&with_genres=${params.id}&page=${currentPage}`
+          `${TMDB_BASE_URL}/discover/movie?api_key=${TMDB_API_KEY}&with_genres=${resolvedParams.id}&page=${currentPage}`
         );
         const data = await response.json();
         setMovies(data.results);
@@ -58,10 +58,10 @@ export default function CategoryPage({
       }
     };
 
-    if (params.id) {
+    if (resolvedParams.id) {
       fetchMoviesByGenre();
     }
-  }, [params.id, currentPage]);
+  }, [resolvedParams.id, currentPage]);
 
   if (error) {
     return (

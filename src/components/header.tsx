@@ -1,250 +1,304 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Button } from '@/components/ui/button';
-import {
-  NavigationMenu,
-  NavigationMenuList,
-  NavigationMenuItem,
-  NavigationMenuTrigger,
-  NavigationMenuContent,
-  NavigationMenuLink,
-} from '@/components/ui/navigation-menu';
-import { getGenres, type Genre } from '@/lib/genres';
-import { Menu, X } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { useRouter } from 'next/navigation';
+import { Search, Crown, Download, User, Grid, Play, Gift, Smartphone, Tv, MonitorDown, LayoutDashboard } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 
 interface SearchResult {
   id: number;
   title?: string;
   name?: string;
-  media_type: string;
+  poster_path: string | null;
   release_date?: string;
   first_air_date?: string;
-  poster_path: string;
+  media_type: string;
+  vote_average: number;
 }
 
 export function Header() {
-  const [genres, setGenres] = useState<Genre[]>([]);
-  const [mounted, setMounted] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [showResults, setShowResults] = useState(false);
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
+  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
+  const [showDownloadPopup, setShowDownloadPopup] = useState(false);
+  const searchRef = useRef<HTMLDivElement>(null);
+  const router = useRouter();
 
   const TMDB_API_KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY;
-  const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
   const TMDB_IMAGE_BASE_URL = 'https://image.tmdb.org/t/p';
 
   useEffect(() => {
-    const loadGenres = async () => {
-      const genreData = await getGenres();
-      setGenres(genreData);
-      setMounted(true);
-    };
-    loadGenres();
+    const handleScroll = () => setIsScrolled(window.scrollY > 10);
+    window.addEventListener('scroll', handleScroll);
+    return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
   useEffect(() => {
-    const handleKeyPress = (event: KeyboardEvent) => {
-      if (event.key === '/' && !event.ctrlKey && !event.metaKey) {
-        event.preventDefault();
-        const searchInput = document.querySelector('input[type="text"]') as HTMLInputElement;
-        if (searchInput) {
-          searchInput.focus();
-        }
-      }
-    };
-
-    document.addEventListener('keydown', handleKeyPress);
-    return () => document.removeEventListener('keydown', handleKeyPress);
-  }, []);
-
-  useEffect(() => {
-    const searchTimeout = setTimeout(async () => {
-      if (searchQuery.length >= 2) {
-        try {
-          const response = await fetch(
-            `${TMDB_BASE_URL}/search/multi?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(searchQuery)}&page=1`
-          );
-          const data = await response.json();
-          setSearchResults(data.results.slice(0, 6));
-          setShowResults(true);
-        } catch (error) {
-          console.error('Error searching:', error);
-        }
-      } else {
-        setSearchResults([]);
+    const handleClickOutside = (event: MouseEvent) => {
+      if (searchRef.current && !searchRef.current.contains(event.target as Node)) {
         setShowResults(false);
       }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  useEffect(() => {
+    if (!searchQuery.trim()) {
+      setSearchResults([]);
+      return;
+    }
+    const debounceTimer = setTimeout(async () => {
+      try {
+        const response = await fetch(
+          `https://api.themoviedb.org/3/search/multi?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(searchQuery)}`
+        );
+        const data = await response.json();
+        setSearchResults(
+          (data.results || [])
+            .filter((r: SearchResult) => r.media_type === 'movie' || r.media_type === 'tv')
+            .slice(0, 6)
+        );
+      } catch (error) {
+        console.error('Search error:', error);
+      }
     }, 300);
+    return () => clearTimeout(debounceTimer);
+  }, [searchQuery, TMDB_API_KEY]);
 
-    return () => clearTimeout(searchTimeout);
-  }, [searchQuery]);
-
-  const toggleMenu = () => {
-    setIsMenuOpen(!isMenuOpen);
+  const handleResultClick = (result: SearchResult) => {
+    setShowResults(false);
+    setSearchQuery('');
+    setIsMobileSearchOpen(false);
+    const path = result.media_type === 'movie' ? `/movies/${result.id}` : `/tv-shows/${result.id}`;
+    router.push(path);
   };
 
-  return (
-    <header className="sticky top-0 z-50 w-full bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-      <div className="container flex h-16 md:h-20 items-center justify-between px-2 md:px-4">
-        {/* Mobile Menu Button - Moved to left */}
-        <button
-          className="md:hidden p-1.5 hover:bg-accent rounded-lg order-first"
-          onClick={toggleMenu}
-          aria-label="Toggle menu"
+  const SearchDropdown = () => (
+    <AnimatePresence>
+      {showResults && searchResults.length > 0 && (
+        <motion.div
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -8 }}
+          transition={{ duration: 0.2 }}
+          className="absolute top-full left-0 mt-2 w-full bg-accent/95 backdrop-blur-xl rounded-xl shadow-2xl border border-border/50 overflow-hidden z-50"
         >
-          {isMenuOpen ? (
-            <X className="h-5 w-5" />
-          ) : (
-            <Menu className="h-5 w-5" />
-          )}
-        </button>
+          {searchResults.map((result) => (
+            <button
+              key={result.id}
+              onClick={() => handleResultClick(result)}
+              className="flex items-center gap-3 p-3 w-full text-left hover:bg-background/80 transition-colors"
+            >
+              {result.poster_path ? (
+                <img
+                  src={`${TMDB_IMAGE_BASE_URL}/w92${result.poster_path}`}
+                  alt={result.title || result.name || ''}
+                  className="w-9 h-13 object-cover rounded-md flex-shrink-0"
+                />
+              ) : (
+                <div className="w-9 h-13 bg-background rounded-md flex-shrink-0" />
+              )}
+              <div className="min-w-0">
+                <h3 className="font-medium text-sm text-foreground truncate">{result.title || result.name}</h3>
+                <p className="text-xs text-muted-foreground">
+                  {(() => {
+                    const dateStr = result.release_date || result.first_air_date;
+                    if (!dateStr) return 'N/A';
+                    const year = new Date(dateStr).getFullYear();
+                    return isNaN(year) ? 'N/A' : year;
+                  })()}
+                  {' · '}
+                  {result.media_type === 'movie' ? 'Movie' : 'TV Show'}
+                  {result.vote_average > 0 && ` · ★ ${result.vote_average.toFixed(1)}`}
+                </p>
+              </div>
+            </button>
+          ))}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
 
-        <div className="flex items-center">
-          <a href="/" className="flex items-center">
-            <div className="w-8 h-8 md:w-10 md:h-10 bg-primary/90 rounded-lg flex items-center justify-center mr-2 md:mr-3">
-              <span className="text-base md:text-xl font-bold text-primary-foreground">J</span>
-            </div>
-            <span className="text-base md:text-xl font-bold">Joeflix</span>
-          </a>
+  return (
+    <header
+      className={`sticky top-0 z-30 w-full transition-all duration-300 ${
+        isScrolled ? 'bg-background/90 backdrop-blur-xl border-b border-border/30 shadow-lg shadow-black/20' : 'bg-transparent'
+      }`}
+    >
+      <div className="flex h-14 items-center justify-between px-4 lg:px-6 gap-3">
+        {/* Mobile: Hamburger + Search toggle */}
+        <div className="flex items-center gap-2 lg:hidden">
+          <button
+            className="p-2 text-muted-foreground hover:text-foreground transition-colors rounded-lg hover:bg-accent/50"
+            onClick={() => setIsMobileSearchOpen(!isMobileSearchOpen)}
+          >
+            <Search className="h-5 w-5" />
+          </button>
         </div>
 
-        {/* Desktop Navigation */}
-        <div className="hidden md:block flex-1">
-          <NavigationMenu>
-            <NavigationMenuList className="flex gap-4 items-center">
-              <NavigationMenuItem>
-                <NavigationMenuLink 
-                  className="group inline-flex h-10 w-max items-center justify-center rounded-xl bg-background/90 px-5 py-2 text-sm font-medium transition-all hover:bg-accent hover:text-accent-foreground hover:scale-105 focus:bg-accent focus:text-accent-foreground focus:outline-none disabled:pointer-events-none disabled:opacity-50 nav-item shadow-md hover:shadow-lg hover:shadow-primary/25 backdrop-blur-sm border border-border/50 shadow-[0_2px_8px_rgba(255,255,255,0.1)] hover:shadow-[0_4px_12px_rgba(255,255,255,0.15)]" 
-                  href="/movies"
-                >
-                  Movies
-                </NavigationMenuLink>
-              </NavigationMenuItem>
-              <NavigationMenuItem>
-                <NavigationMenuLink 
-                  className="group inline-flex h-10 w-max items-center justify-center rounded-xl bg-background/90 px-5 py-2 text-sm font-medium transition-all hover:bg-accent hover:text-accent-foreground hover:scale-105 focus:bg-accent focus:text-accent-foreground focus:outline-none disabled:pointer-events-none disabled:opacity-50 nav-item shadow-md hover:shadow-lg hover:shadow-primary/25 backdrop-blur-sm border border-border/50 shadow-[0_2px_8px_rgba(255,255,255,0.1)] hover:shadow-[0_4px_12px_rgba(255,255,255,0.15)]" 
-                  href="/tv-shows"
-                >
-                  TV Shows
-                </NavigationMenuLink>
-              </NavigationMenuItem>
-              <NavigationMenuItem>
-                <NavigationMenuLink 
-                  className="group inline-flex h-10 w-max items-center justify-center rounded-xl bg-background/90 px-5 py-2 text-sm font-medium transition-all hover:bg-accent hover:text-accent-foreground hover:scale-105 focus:bg-accent focus:text-accent-foreground focus:outline-none disabled:pointer-events-none disabled:opacity-50 nav-item shadow-md hover:shadow-lg hover:shadow-primary/25 backdrop-blur-sm border border-border/50 shadow-[0_2px_8px_rgba(255,255,255,0.1)] hover:shadow-[0_4px_12px_rgba(255,255,255,0.15)]" 
-                  href="/genres"
-                >
-                  Genres
-                </NavigationMenuLink>
-              </NavigationMenuItem>
-              <NavigationMenuItem>
-                <NavigationMenuTrigger className="px-6 nav-item shadow-md hover:shadow-lg hover:shadow-primary/25 bg-background/90 backdrop-blur-sm border border-border/50 shadow-[0_2px_8px_rgba(255,255,255,0.1)] hover:shadow-[0_4px_12px_rgba(255,255,255,0.15)]">Categories</NavigationMenuTrigger>
-                {mounted && (
-                  <NavigationMenuContent>
-                    <div className="p-6 w-[300px] md:w-[600px] lg:w-[800px]">
-                      <ul className="grid gap-4 md:grid-cols-3 lg:grid-cols-4">
-                        {genres.map((genre) => (
-                          <li key={genre.id}>
-                            <NavigationMenuLink
-                              className="block select-none space-y-1 rounded-md p-3 leading-none no-underline outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus:bg-accent focus:text-accent-foreground"
-                              href={`/categories/${genre.id}`}
-                            >
-                              {genre.name}
-                            </NavigationMenuLink>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  </NavigationMenuContent>
-                )}
-              </NavigationMenuItem>
-            </NavigationMenuList>
-          </NavigationMenu>
-        </div>
-
-        {/* Mobile Navigation */}
-        {isMenuOpen && (
-          <div className="absolute top-20 left-0 right-0 bg-background/95 backdrop-blur-md border-t border-border/50 md:hidden">
-            <nav className="container py-4">
-              <ul className="space-y-4">
-                <li>
-                  <a href="/movies" className="block px-4 py-2 rounded-lg hover:bg-accent/50 transition-colors">
-                    Movies
-                  </a>
-                </li>
-                <li>
-                  <a href="/tv-shows" className="block px-4 py-2 rounded-lg hover:bg-accent/50 transition-colors">
-                    TV Shows
-                  </a>
-                </li>
-                <li>
-                  <a href="/genres" className="block px-4 py-2 rounded-lg hover:bg-accent/50 transition-colors">
-                    Genres
-                  </a>
-                </li>
-                <li className="border-t border-border/50 pt-4">
-                  <div className="px-4">
-                    <h3 className="text-sm font-semibold mb-2">Categories</h3>
-                    <ul className="grid grid-cols-2 gap-2">
-                      {genres.map((genre) => (
-                        <li key={genre.id}>
-                          <a
-                            href={`/categories/${genre.id}`}
-                            className="block text-sm py-1 hover:text-primary transition-colors"
-                          >
-                            {genre.name}
-                          </a>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </li>
-              </ul>
-            </nav>
-          </div>
-        )}
-
-        <div className="flex items-center gap-2 md:gap-8">
-          <div className="relative w-full md:w-auto">
+        {/* Desktop Search */}
+        <div className="flex-1 max-w-lg relative hidden md:block" ref={searchRef}>
+          <div className="relative">
+            <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
               type="text"
-              placeholder="Press / to search"
+              placeholder="Search movies / TV Shows..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setShowResults(true);
+              }}
               onFocus={() => setShowResults(true)}
-              className="w-full md:w-64 px-3 py-1.5 text-xs md:text-sm rounded-xl bg-background/90 border border-border/50 focus:outline-none focus:ring-2 focus:ring-primary/50"
+              className="h-10 w-full rounded-full border-0 bg-accent/60 pl-10 pr-4 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all placeholder:text-muted-foreground/60"
             />
-            {showResults && searchResults.length > 0 && (
-              <div className="absolute top-full mt-2 w-full md:w-96 bg-background/95 backdrop-blur-md rounded-xl shadow-lg border border-border/50 overflow-hidden z-50">
-                {searchResults.map((result) => (
-                  <a
-                    key={result.id}
-                    href={`/${result.media_type === 'movie' ? 'movies' : 'tv-shows'}/${result.id}`}
-                    className="flex items-center gap-4 p-4 hover:bg-accent/50 transition-colors"
-                    onClick={() => setShowResults(false)}
-                  >
-                    <img
-                      src={`${TMDB_IMAGE_BASE_URL}/w92${result.poster_path}`}
-                      alt={result.title || result.name}
-                      className="w-12 h-18 object-cover rounded-md"
-                    />
-                    <div>
-                      <h3 className="font-medium text-sm">{result.title || result.name}</h3>
-                      <p className="text-xs text-gray-400">
-                        {new Date(result.release_date || result.first_air_date || '').getFullYear() || 'N/A'}
-                        {' • '}
-                        {result.media_type === 'movie' ? 'Movie' : 'TV Show'}
-                      </p>
-                    </div>
-                  </a>
-                ))}
-              </div>
-            )}
           </div>
-          <Button variant="outline" size="sm" className="hover-effect hidden md:inline-flex text-xs md:text-sm px-3 py-1.5">Sign In</Button>
+          <SearchDropdown />
+        </div>
+
+        {/* Right buttons */}
+        <div className="flex items-center gap-2">
+          <button className="hidden md:flex items-center gap-1.5 rounded-full bg-amber-500/15 border border-amber-500/20 px-4 py-1.5 text-xs font-bold text-amber-400 transition-all hover:bg-amber-500/25 hover:border-amber-500/30">
+            <Crown className="h-3.5 w-3.5" />
+            Premium
+          </button>
+          
+          <div 
+            className="hidden lg:flex relative"
+            onMouseEnter={() => setShowDownloadPopup(true)}
+            onMouseLeave={() => setShowDownloadPopup(false)}
+          >
+            <button className="flex items-center gap-1.5 rounded-full bg-primary/10 border border-primary/20 px-4 py-1.5 text-xs font-bold text-primary transition-all hover:bg-primary/20 hover:border-primary/30">
+              <Download className="h-3.5 w-3.5" />
+              Download App
+            </button>
+            
+            <AnimatePresence>
+              {showDownloadPopup && (
+                <motion.div
+                  initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                  transition={{ duration: 0.2 }}
+                  className="absolute top-full right-0 mt-3 w-[450px] rounded-2xl bg-gradient-to-br from-[#0d2a4a] to-[#0f4d3a] p-6 shadow-2xl border border-white/10 z-50 text-white"
+                >
+                  <div className="flex items-center justify-between mb-6">
+                    <h3 className="text-xl font-bold">Download App</h3>
+                    <button className="text-sm text-gray-300 hover:text-white flex items-center transition-colors">
+                      View more <svg className="w-4 h-4 ml-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
+                    </button>
+                  </div>
+
+                  <div className="space-y-4 mb-6">
+                    <div className="flex items-start gap-3">
+                      <Grid className="w-5 h-5 text-cyan-400 shrink-0 mt-0.5" />
+                      <p className="text-sm text-gray-200">Enjoy unlimited movies and shows</p>
+                    </div>
+                    <div className="flex items-start gap-3">
+                      <Play className="w-5 h-5 text-cyan-400 shrink-0 mt-0.5" />
+                      <p className="text-sm text-gray-200">Download your favorite content to watch offline</p>
+                    </div>
+                    <div className="flex items-start gap-3">
+                      <Gift className="w-5 h-5 text-cyan-400 shrink-0 mt-0.5" />
+                      <p className="text-sm text-gray-200">Simple interface & smooth performance</p>
+                    </div>
+                  </div>
+
+                  <div className="h-px bg-white/10 w-full mb-5" />
+
+                  <p className="text-sm text-gray-300 mb-4">Scan QR code to download or</p>
+
+                  <div className="flex gap-6">
+                    <div className="flex-1 space-y-2.5">
+                      <button className="flex items-center gap-3 w-full bg-gradient-to-r from-cyan-400/90 to-emerald-400/90 p-2.5 rounded-xl hover:opacity-90 transition-opacity text-left">
+                        <div className="w-8 h-8 rounded-lg bg-black/10 flex items-center justify-center shrink-0">
+                          <Smartphone className="w-4 h-4 text-white" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-bold text-black leading-tight">Download JoeFlix</p>
+                          <p className="text-[11px] text-black/70">For phones and tablets</p>
+                        </div>
+                      </button>
+
+                      <button className="flex items-center gap-3 w-full bg-white/10 hover:bg-white/15 border border-white/5 p-2.5 rounded-xl transition-colors text-left">
+                        <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center shrink-0">
+                          <Tv className="w-4 h-4 text-emerald-400" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-bold text-white leading-tight">JoeFlix TV APK</p>
+                          <p className="text-[11px] text-gray-400">For Android TV</p>
+                        </div>
+                      </button>
+
+                      <button className="flex items-center gap-3 w-full bg-white/10 hover:bg-white/15 border border-white/5 p-2.5 rounded-xl transition-colors text-left">
+                        <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center shrink-0">
+                          <MonitorDown className="w-4 h-4 text-cyan-400" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-bold text-white leading-tight">JoeFlix for Mac</p>
+                          <p className="text-[11px] text-gray-400">DMG installer</p>
+                        </div>
+                      </button>
+
+                      <button className="flex items-center gap-3 w-full bg-white/10 hover:bg-white/15 border border-white/5 p-2.5 rounded-xl transition-colors text-left">
+                        <div className="w-8 h-8 rounded-lg bg-white/5 flex items-center justify-center shrink-0">
+                          <LayoutDashboard className="w-4 h-4 text-cyan-400" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-bold text-white leading-tight">JoeFlix for Windows</p>
+                          <p className="text-[11px] text-gray-400">EXE installer</p>
+                        </div>
+                      </button>
+                    </div>
+
+                    <div className="w-36 h-36 shrink-0 bg-white p-2 rounded-xl flex items-center justify-center relative self-end mb-2">
+                      <div className="absolute -inset-1 border-2 border-emerald-400/50 rounded-xl" style={{ clipPath: 'polygon(0 0, 20px 0, 0 20px, 0 0, 100% 0, 100% 20px, 100% 0, 100% 100%, 100% calc(100% - 20px), 100% 100%, calc(100% - 20px) 100%, 0 100%, 20px 100%, 0 100%, 0 calc(100% - 20px))' }} />
+                      <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=https://joeflix.com" alt="QR Code" className="w-full h-full object-contain" />
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
+          <button className="flex h-8 w-8 items-center justify-center rounded-full bg-accent/80 hover:bg-accent transition-colors">
+            <User className="h-4 w-4 text-muted-foreground" />
+          </button>
         </div>
       </div>
+
+      {/* Mobile Search Overlay */}
+      <AnimatePresence>
+        {isMobileSearchOpen && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="md:hidden overflow-hidden bg-background border-b border-border/30"
+          >
+            <div className="p-3 relative" ref={searchRef}>
+              <div className="relative">
+                <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type="text"
+                  placeholder="Search movies / TV Shows..."
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setShowResults(true);
+                  }}
+                  onFocus={() => setShowResults(true)}
+                  autoFocus
+                  className="h-10 w-full rounded-full border-0 bg-accent/60 pl-10 pr-4 text-sm focus:outline-none"
+                />
+              </div>
+              <SearchDropdown />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </header>
   );
 }
