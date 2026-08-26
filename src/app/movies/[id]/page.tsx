@@ -343,7 +343,7 @@ export default function MovieDetailPage({
         streamUrl={streamUrl}
         title={movie.title}
         activeStream={activeStream}
-        onStreamChange={(streamId) => setActiveStream(streamId as any)}
+        onStreamChange={setActiveStream}
         servers={[
           { id: 'vidfast', label: 'Vidfast (HD)' },
           { id: 'vidsrc', label: 'Vidsrc' },

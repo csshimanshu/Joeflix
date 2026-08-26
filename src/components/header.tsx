@@ -21,7 +21,7 @@ export function Header() {
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [showResults, setShowResults] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
-  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
+
   const [showDownloadPopup, setShowDownloadPopup] = useState(false);
   const desktopSearchRef = useRef<HTMLDivElement>(null);
   const mobileSearchRef = useRef<HTMLDivElement>(null);
@@ -77,7 +77,6 @@ export function Header() {
   const handleResultClick = (result: SearchResult) => {
     setShowResults(false);
     setSearchQuery('');
-    setIsMobileSearchOpen(false);
     const path = result.media_type === 'movie' ? `/movies/${result.id}` : `/tv-shows/${result.id}`;
     router.push(path);
   };
