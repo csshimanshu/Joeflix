@@ -46,7 +46,7 @@ function MovieRow({ title, movies, type = 'movie', href }: { title: string; movi
   return (
     <section className="py-4">
       <SectionHeader title={title} href={href} />
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7">
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7">
         {movies.slice(0, 14).map((movie, index) => (
           <MovieCard
             key={movie.id}
@@ -149,14 +149,14 @@ export default function Home() {
     >
       {/* Hero Slider */}
       {trendingMovies.length > 0 && (
-        <section className="relative mb-8">
+        <section className="relative mb-8 w-full overflow-hidden">
           <Swiper
             modules={[Autoplay, Navigation, Pagination]}
             navigation
             pagination={{ clickable: true }}
             autoplay={{ delay: 6000, disableOnInteraction: false }}
             loop
-            className="aspect-[2.2/1] w-full max-h-[65vh] rounded-xl overflow-hidden [&_.swiper-button-next]:text-white/70 [&_.swiper-button-prev]:text-white/70 [&_.swiper-button-next]:scale-75 [&_.swiper-button-prev]:scale-75 [&_.swiper-pagination-bullet]:bg-white/40 [&_.swiper-pagination-bullet-active]:bg-primary"
+            className="aspect-[2.2/1] w-full max-h-[65vh] rounded-xl overflow-hidden [&_.swiper-button-next]:hidden md:[&_.swiper-button-next]:flex [&_.swiper-button-prev]:hidden md:[&_.swiper-button-prev]:flex [&_.swiper-button-next]:text-white/70 [&_.swiper-button-prev]:text-white/70 [&_.swiper-button-next]:scale-75 [&_.swiper-button-prev]:scale-75 [&_.swiper-pagination-bullet]:bg-white/40 [&_.swiper-pagination-bullet-active]:bg-primary"
           >
             {trendingMovies.slice(0, 6).map((movie) => (
               <SwiperSlide key={movie.id}>
@@ -168,28 +168,34 @@ export default function Home() {
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-background via-background/30 to-transparent" />
                   <div className="absolute inset-0 bg-gradient-to-r from-background/80 via-transparent to-transparent" />
-                  <div className="absolute bottom-0 left-0 right-0 p-6 md:p-10">
+                  <div className="absolute bottom-0 left-0 right-0 p-4 pb-10 md:p-10 flex flex-col gap-2 md:gap-3">
                     <motion.div
                       initial={{ opacity: 0, y: 20 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ duration: 0.6, delay: 0.2 }}
-                      className="max-w-2xl space-y-3"
+                      className="max-w-2xl space-y-1.5 md:space-y-3 pr-2 md:pr-0"
                     >
-                      <h2 className="text-3xl md:text-5xl font-extrabold tracking-tight drop-shadow-2xl leading-tight">
+                      <h2 className="text-2xl sm:text-3xl md:text-5xl font-extrabold tracking-tight drop-shadow-2xl leading-tight">
                         {movie.title}
                       </h2>
-                      <p className="text-sm md:text-base text-gray-200 line-clamp-2 font-medium drop-shadow-md max-w-xl">
+                      <p className="text-xs sm:text-sm md:text-base text-gray-200 line-clamp-2 md:line-clamp-3 font-medium drop-shadow-md max-w-xl">
                         {movie.overview}
                       </p>
-                      <div className="flex items-center gap-3 pt-1">
-                        <span className="button-glow inline-flex items-center gap-2 rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-primary-foreground shadow-lg shadow-primary/25 hover:shadow-primary/40 transition-all">
-                          <svg className="h-4 w-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
-                          Watch Now
-                        </span>
-                        <span className="text-amber-400 font-bold text-sm flex items-center gap-1">
-                          ★ {(movie.vote_average || 0).toFixed(1)}
-                        </span>
-                      </div>
+                    </motion.div>
+                    
+                    <motion.div 
+                      initial={{ opacity: 0, y: 20 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.6, delay: 0.3 }}
+                      className="flex items-center justify-end md:justify-start gap-2 md:gap-3 pt-1"
+                    >
+                      <span className="button-glow inline-flex items-center justify-center h-8 md:h-10 gap-1.5 md:gap-2 rounded-full bg-primary px-4 md:px-5 text-xs md:text-sm font-bold text-primary-foreground shadow-lg shadow-primary/25 hover:shadow-primary/40 transition-all">
+                        <svg className="h-3.5 w-3.5 md:h-4 md:w-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+                        Watch Now
+                      </span>
+                      <span className="inline-flex items-center justify-center h-8 md:h-10 px-2.5 md:px-3 bg-black/50 backdrop-blur-md rounded-full ring-1 ring-white/10 text-amber-400 font-bold text-xs md:text-sm gap-1 shadow-xl">
+                        ★ {(movie.vote_average || 0).toFixed(1)}
+                      </span>
                     </motion.div>
                   </div>
                 </Link>

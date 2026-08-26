@@ -28,8 +28,9 @@ export function MovieCard({ id, title, posterPath, rating, releaseDate, type, is
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, delay: Math.min(index * 0.05, 0.5), ease: [0.25, 0.46, 0.45, 0.94] }}
+      className="w-full"
     >
-      <Link href={`/${type === 'movie' ? 'movies' : 'tv-shows'}/${id}`} className="group flex flex-col gap-2 cursor-pointer">
+      <Link href={`/${type === 'movie' ? 'movies' : 'tv-shows'}/${id}`} className="group flex flex-col gap-2 cursor-pointer w-full">
         {/* Poster */}
         <div className="relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-accent">
           <img
@@ -54,8 +55,8 @@ export function MovieCard({ id, title, posterPath, rating, releaseDate, type, is
           )}
 
           {/* Rating Badge */}
-          <div className="absolute bottom-2 right-2 flex items-center gap-0.5 text-sm font-bold drop-shadow-lg">
-            <span className="text-amber-400">{formattedRating}</span>
+          <div className="absolute bottom-2 right-2 flex items-center gap-1 rounded-full bg-black/60 backdrop-blur-md px-2 py-0.5 text-xs font-bold text-amber-400 shadow-xl ring-1 ring-white/10">
+            ★ {formattedRating}
           </div>
 
           {/* Hover Overlay */}

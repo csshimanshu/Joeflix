@@ -4,6 +4,7 @@ import { use, useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import { MovieCard } from '@/components/movie-card';
+import { VideoPlayerModal } from '@/components/video-player-modal';
 
 const TIMEOUT_DURATION = 5000;
 const MAX_RETRIES = 3;
@@ -65,7 +66,7 @@ export default function MovieDetailPage({
   const [relatedMovies, setRelatedMovies] = useState<Movie[]>([]);
   const [trailer, setTrailer] = useState<VideoResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [activeStream, setActiveStream] = useState<'trailer' | 'vidfast' | 'vidsrc' | '2embed' | 'embedsu'>('vidfast');
+  const [activeStream, setActiveStream] = useState<string>('vidfast');
   const [isPlaying, setIsPlaying] = useState(false);
   const [mounted, setMounted] = useState(false);
 
@@ -161,10 +162,14 @@ export default function MovieDetailPage({
         return `https://vidfast.pro/movie/${movie.id}?autoPlay=true&title=true&poster=true`;
       case 'vidsrc':
         return `https://vidsrc.to/embed/movie/${movie.id}`;
+      case 'vidsrcme':
+        return `https://vidsrc.me/embed/movie?tmdb=${movie.id}`;
+      case 'smashystream':
+        return `https://embed.smashystream.com/playere.php?tmdb=${movie.id}`;
+      case 'vidbinge':
+        return `https://vidbinge.dev/embed/movie/${movie.id}`;
       case '2embed':
         return `https://www.2embed.cc/embed/${movie.id}`;
-      case 'embedsu':
-        return `https://embed.su/embed/movie/${movie.id}`;
       default:
         return '';
     }
@@ -180,29 +185,29 @@ export default function MovieDetailPage({
     >
       {/* Hero Section */}
       <div
-        className="relative h-[400px] md:h-[500px] bg-cover bg-center"
+        className="relative min-h-[500px] md:h-[600px] w-full bg-cover bg-center flex items-end pt-24"
         style={{
           backgroundImage: `url(${TMDB_IMAGE_BASE_URL}/original${movie.backdrop_path})`,
         }}
       >
         <div className="absolute inset-0 bg-gradient-to-t from-[#0f1115] via-[#0f1115]/80 to-transparent" />
 
-        <div className="container relative h-full flex items-end pb-8">
-          <div className="flex flex-col md:flex-row gap-8 items-start md:items-end w-full">
+        <div className="container relative z-10 pb-8 md:pb-12 w-full">
+          <div className="flex flex-col md:flex-row gap-6 md:gap-8 items-center md:items-end w-full">
             <motion.img
               initial={{ y: 20, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
               transition={{ delay: 0.2 }}
               src={`${TMDB_IMAGE_BASE_URL}/w500${movie.poster_path}`}
               alt={movie.title}
-              className="hidden md:block w-48 md:w-64 rounded-xl shadow-2xl relative translate-y-16 ring-1 ring-white/10"
+              className="w-40 sm:w-48 md:w-64 rounded-xl shadow-2xl relative ring-1 ring-white/10 mt-4 md:mt-0 md:translate-y-16"
             />
-            <div className="space-y-4 pb-4 md:pb-8 flex-1">
+            <div className="space-y-4 pb-2 md:pb-8 flex-1 min-w-0 w-full flex flex-col items-center md:items-start text-center md:text-left">
               <motion.h1 
                 initial={{ y: 20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 transition={{ delay: 0.3 }}
-                className="text-4xl md:text-5xl font-bold text-white drop-shadow-md"
+                className="text-3xl sm:text-4xl md:text-5xl font-bold text-white drop-shadow-md break-words"
               >
                 {movie.title}
               </motion.h1>
@@ -210,7 +215,7 @@ export default function MovieDetailPage({
                 initial={{ y: 20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 transition={{ delay: 0.4 }}
-                className="flex flex-wrap items-center gap-3 text-gray-300 text-sm md:text-base font-medium"
+                className="flex flex-wrap items-center justify-center md:justify-start gap-3 text-gray-300 text-sm md:text-base font-medium"
               >
                 <span>{movie.release_date ? new Date(movie.release_date).getFullYear() : 'NR'}</span>
                 <span>•</span>
@@ -225,7 +230,7 @@ export default function MovieDetailPage({
                 initial={{ y: 20, opacity: 0 }}
                 animate={{ y: 0, opacity: 1 }}
                 transition={{ delay: 0.5 }}
-                className="flex flex-wrap gap-2 pt-2"
+                className="flex flex-wrap items-center justify-center md:justify-start gap-2 pt-2"
               >
                 {movie.genres?.map((genre) => (
                   <span
@@ -241,16 +246,12 @@ export default function MovieDetailPage({
               initial={{ opacity: 0, scale: 0.9 }}
               animate={{ opacity: 1, scale: 1 }}
               transition={{ delay: 0.6 }}
-              className="pb-4 md:pb-8"
+              className="pb-0 md:pb-8 w-full md:w-auto"
             >
               <Button
                 onClick={() => {
                   setActiveStream('vidfast');
                   setIsPlaying(true);
-                  const player = document.getElementById('video-player');
-                  if (player) {
-                    player.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                  }
                 }}
                 className="w-full md:w-auto px-8 py-6 bg-[#00e1ff] hover:bg-[#00c8e6] text-black font-bold rounded-full transition-all transform hover:scale-105 shadow-[0_0_20px_rgba(0,225,255,0.3)]"
               >
@@ -266,78 +267,6 @@ export default function MovieDetailPage({
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Left Column (Video Player + Tabs + Overview) */}
           <div className="lg:col-span-2 space-y-8">
-            <div id="video-player" className="space-y-4">
-              <div className="w-full bg-black/50 rounded-xl overflow-hidden ring-1 ring-white/10 shadow-2xl">
-                <div className="aspect-video relative">
-                  {!isPlaying ? (
-                    <div
-                      className="absolute inset-0 bg-cover bg-center cursor-pointer group"
-                      style={{
-                        backgroundImage: `url(${TMDB_IMAGE_BASE_URL}/original${movie.backdrop_path})`,
-                      }}
-                      onClick={() => setIsPlaying(true)}
-                    >
-                      <div className="absolute inset-0 bg-black/60 flex items-center justify-center group-hover:bg-black/50 transition-colors">
-                        <motion.div 
-                          whileHover={{ scale: 1.1 }}
-                          whileTap={{ scale: 0.9 }}
-                          className="w-20 h-20 rounded-full bg-[#00e1ff] flex items-center justify-center text-black shadow-[0_0_30px_rgba(0,225,255,0.5)]"
-                        >
-                          <svg className="w-10 h-10 ml-1" fill="currentColor" viewBox="0 0 24 24">
-                            <path d="M8 5v14l11-7z" />
-                          </svg>
-                        </motion.div>
-                      </div>
-                    </div>
-                  ) : streamUrl ? (
-                    <iframe
-                      key={streamUrl}
-                      src={streamUrl}
-                      title={movie.title}
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                      className="w-full h-full absolute inset-0 border-0"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center bg-zinc-900 text-gray-400">
-                      Stream source not available
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Server Tabs */}
-              <div className="flex flex-wrap gap-2 p-4 bg-white/5 rounded-xl backdrop-blur-sm ring-1 ring-white/10">
-                <div className="w-full text-sm font-medium text-gray-400 mb-2 px-1 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
-                  Select Server
-                </div>
-                {[
-                  { id: 'vidfast', label: 'Vidfast (HD)' },
-                  { id: 'embedsu', label: 'Embed.su' },
-                  { id: 'vidsrc', label: 'Vidsrc' },
-                  { id: '2embed', label: '2embed' },
-                  { id: 'trailer', label: 'Trailer' }
-                ].map((tab) => (
-                  <Button
-                    key={tab.id}
-                    variant={activeStream === tab.id ? 'default' : 'ghost'}
-                    onClick={() => {
-                      setActiveStream(tab.id as 'trailer' | 'vidfast' | 'vidsrc' | '2embed' | 'embedsu');
-                      setIsPlaying(true);
-                    }}
-                    className={`rounded-full px-5 transition-all ${
-                      activeStream === tab.id 
-                        ? (tab.id === 'trailer' ? 'bg-red-600 hover:bg-red-700 text-white' : 'bg-[#00e1ff] hover:bg-[#00c8e6] text-black font-semibold')
-                        : 'bg-white/5 hover:bg-white/10 text-gray-300'
-                    }`}
-                  >
-                    {tab.label}
-                  </Button>
-                ))}
-              </div>
-            </div>
-
             {/* Overview */}
             <div className="bg-white/5 rounded-xl p-6 ring-1 ring-white/10 backdrop-blur-sm">
               <h2 className="text-2xl font-bold mb-4 flex items-center gap-2">
@@ -407,6 +336,24 @@ export default function MovieDetailPage({
           </div>
         )}
       </div>
+
+      <VideoPlayerModal
+        isOpen={isPlaying}
+        onClose={() => setIsPlaying(false)}
+        streamUrl={streamUrl}
+        title={movie.title}
+        activeStream={activeStream}
+        onStreamChange={(streamId) => setActiveStream(streamId as any)}
+        servers={[
+          { id: 'vidfast', label: 'Vidfast (HD)' },
+          { id: 'vidsrc', label: 'Vidsrc' },
+          { id: 'vidsrcme', label: 'Vidsrc.me' },
+          { id: 'smashystream', label: 'SmashyStream' },
+          { id: 'vidbinge', label: 'VidBinge' },
+          { id: '2embed', label: '2embed' },
+          { id: 'trailer', label: 'Trailer' }
+        ]}
+      />
     </motion.div>
   );
 }

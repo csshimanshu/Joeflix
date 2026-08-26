@@ -23,7 +23,8 @@ export function Header() {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [showDownloadPopup, setShowDownloadPopup] = useState(false);
-  const searchRef = useRef<HTMLDivElement>(null);
+  const desktopSearchRef = useRef<HTMLDivElement>(null);
+  const mobileSearchRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
 
   const TMDB_API_KEY = process.env.NEXT_PUBLIC_TMDB_API_KEY;
@@ -37,9 +38,14 @@ export function Header() {
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
-      if (searchRef.current && !searchRef.current.contains(event.target as Node)) {
-        setShowResults(false);
+      const target = event.target as Node;
+      if (
+        (desktopSearchRef.current && desktopSearchRef.current.contains(target)) ||
+        (mobileSearchRef.current && mobileSearchRef.current.contains(target))
+      ) {
+        return;
       }
+      setShowResults(false);
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -76,7 +82,7 @@ export function Header() {
     router.push(path);
   };
 
-  const SearchDropdown = () => (
+  const renderSearchDropdown = () => (
     <AnimatePresence>
       {showResults && searchResults.length > 0 && (
         <motion.div
@@ -124,23 +130,23 @@ export function Header() {
 
   return (
     <header
-      className={`sticky top-0 z-30 w-full transition-all duration-300 ${
+      className={`sticky top-0 z-30 w-full transition-all duration-300 flex flex-col ${
         isScrolled ? 'bg-background/90 backdrop-blur-xl border-b border-border/30 shadow-lg shadow-black/20' : 'bg-transparent'
       }`}
     >
       <div className="flex h-14 items-center justify-between px-4 lg:px-6 gap-3">
-        {/* Mobile: Hamburger + Search toggle */}
-        <div className="flex items-center gap-2 lg:hidden">
-          <button
-            className="p-2 text-muted-foreground hover:text-foreground transition-colors rounded-lg hover:bg-accent/50"
-            onClick={() => setIsMobileSearchOpen(!isMobileSearchOpen)}
-          >
-            <Search className="h-5 w-5" />
-          </button>
+        {/* Mobile: Logo ONLY */}
+        <div className="flex items-center gap-3 lg:hidden">
+          <div className="flex items-center gap-2" onClick={() => router.push('/')}>
+            <div className="flex h-7 w-7 items-center justify-center rounded-md bg-gradient-to-br from-primary to-blue-600 cursor-pointer">
+              <div className="h-0 w-0 border-y-[5px] border-y-transparent border-l-[8px] border-l-white ml-0.5" />
+            </div>
+            <span className="text-lg font-bold tracking-wide cursor-pointer">JoeFlix</span>
+          </div>
         </div>
 
         {/* Desktop Search */}
-        <div className="flex-1 max-w-lg relative hidden md:block" ref={searchRef}>
+        <div className="flex-1 max-w-lg relative hidden lg:block" ref={desktopSearchRef}>
           <div className="relative">
             <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
@@ -155,12 +161,12 @@ export function Header() {
               className="h-10 w-full rounded-full border-0 bg-accent/60 pl-10 pr-4 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all placeholder:text-muted-foreground/60"
             />
           </div>
-          <SearchDropdown />
+          {renderSearchDropdown()}
         </div>
 
         {/* Right buttons */}
         <div className="flex items-center gap-2">
-          <button className="hidden md:flex items-center gap-1.5 rounded-full bg-amber-500/15 border border-amber-500/20 px-4 py-1.5 text-xs font-bold text-amber-400 transition-all hover:bg-amber-500/25 hover:border-amber-500/30">
+          <button className="flex items-center gap-1.5 rounded-full bg-amber-500/15 border border-amber-500/20 px-3 py-1.5 md:px-4 text-[10px] md:text-xs font-bold text-amber-400 transition-all hover:bg-amber-500/25 hover:border-amber-500/30">
             <Crown className="h-3.5 w-3.5" />
             Premium
           </button>
@@ -269,36 +275,24 @@ export function Header() {
         </div>
       </div>
 
-      {/* Mobile Search Overlay */}
-      <AnimatePresence>
-        {isMobileSearchOpen && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            className="md:hidden overflow-hidden bg-background border-b border-border/30"
-          >
-            <div className="p-3 relative" ref={searchRef}>
-              <div className="relative">
-                <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <input
-                  type="text"
-                  placeholder="Search movies / TV Shows..."
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setShowResults(true);
-                  }}
-                  onFocus={() => setShowResults(true)}
-                  autoFocus
-                  className="h-10 w-full rounded-full border-0 bg-accent/60 pl-10 pr-4 text-sm focus:outline-none"
-                />
-              </div>
-              <SearchDropdown />
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* Mobile Search Bar */}
+      <div className="w-full px-4 pb-3 lg:hidden relative" ref={mobileSearchRef}>
+        <div className="relative">
+          <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="text"
+            placeholder="Search movies / TV Shows..."
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setShowResults(true);
+            }}
+            onFocus={() => setShowResults(true)}
+            className="h-10 w-full rounded-full border border-white/5 bg-accent/60 pl-10 pr-4 text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 transition-all placeholder:text-muted-foreground/60"
+          />
+        </div>
+        {renderSearchDropdown()}
+      </div>
     </header>
   );
 }

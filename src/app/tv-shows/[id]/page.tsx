@@ -4,6 +4,7 @@ import { useEffect, useState, use } from 'react';
 import { Button } from '@/components/ui/button';
 import { MovieCard } from '@/components/movie-card';
 import { motion } from 'framer-motion';
+import { VideoPlayerModal } from '@/components/video-player-modal';
 
 interface TVShow {
   id: number;
@@ -39,7 +40,7 @@ interface Episode {
 const TIMEOUT_DURATION = 10000;
 const MAX_RETRIES = 3;
 
-type StreamSource = 'trailer' | 'vidfast' | 'vidsrc' | '2embed' | 'embedsu';
+type StreamSource = string;
 
 const fetchWithTimeout = async (url: string, options = {}) => {
   const controller = new AbortController();
@@ -184,10 +185,14 @@ export default function TVShowDetailPage({
       setStreamUrl(`https://vidfast.pro/tv/${show.id}/${selectedSeason}/${selectedEpisode}?autoPlay=true&title=true&poster=true&nextButton=true&autoNext=true`);
     } else if (activeStream === 'vidsrc') {
       setStreamUrl(`https://vidsrc.to/embed/tv/${show.id}/${selectedSeason}/${selectedEpisode}`);
+    } else if (activeStream === 'vidsrcme') {
+      setStreamUrl(`https://vidsrc.me/embed/tv?tmdb=${show.id}&season=${selectedSeason}&episode=${selectedEpisode}`);
+    } else if (activeStream === 'smashystream') {
+      setStreamUrl(`https://embed.smashystream.com/playere.php?tmdb=${show.id}&season=${selectedSeason}&episode=${selectedEpisode}`);
+    } else if (activeStream === 'vidbinge') {
+      setStreamUrl(`https://vidbinge.dev/embed/tv/${show.id}/${selectedSeason}/${selectedEpisode}`);
     } else if (activeStream === '2embed') {
-      setStreamUrl(`https://www.2embed.stream/embed/tv/${show.id}/${selectedSeason}/${selectedEpisode}`);
-    } else if (activeStream === 'embedsu') {
-      setStreamUrl(`https://embed.su/embed/tv/${show.id}/${selectedSeason}/${selectedEpisode}`);
+      setStreamUrl(`https://www.2embed.cc/embedtv/${show.id}&s=${selectedSeason}&e=${selectedEpisode}`);
     } else {
       setStreamUrl('');
     }
@@ -213,8 +218,6 @@ export default function TVShowDetailPage({
 
   const handlePlayClick = () => {
     setIsPlaying(true);
-    setActiveStream('vidfast');
-    document.getElementById('video-player-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
   if (error) {
@@ -254,30 +257,30 @@ export default function TVShowDetailPage({
     >
       {/* Hero Section */}
       <div
-        className="relative h-[400px] bg-cover bg-center"
+        className="relative min-h-[500px] md:h-[600px] w-full bg-cover bg-center flex items-end pt-24"
         style={{
           backgroundImage: `url(${TMDB_IMAGE_BASE_URL}/original${show.backdrop_path})`,
         }}
       >
         <div className="absolute inset-0 bg-gradient-to-t from-background via-background/60 to-transparent" />
-        <div className="absolute bottom-0 p-8 space-y-4 w-full">
-          <div className="container relative h-full flex items-end pb-8">
-            <div className="flex flex-col md:flex-row gap-8 items-start md:items-end relative w-full">
-              <motion.img
-                initial={{ y: 20, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                src={`${TMDB_IMAGE_BASE_URL}/w500${show.poster_path}`}
-                alt={show.name}
-                className="w-48 md:w-64 rounded-lg shadow-2xl relative bottom-[-2rem] hover-effect"
-              />
-              <motion.div 
-                initial={{ x: -20, opacity: 0 }}
-                animate={{ x: 0, opacity: 1 }}
-                className="space-y-6 pb-4 max-w-2xl"
-              >
-                <h1 className="text-4xl md:text-5xl font-bold">{show.name}</h1>
-                <div className="flex flex-wrap items-center gap-4 text-gray-300 text-lg">
-                  <span>{new Date(show.first_air_date).getFullYear()}</span>
+        
+        <div className="container relative z-10 pb-8 md:pb-12 w-full">
+          <div className="flex flex-col md:flex-row gap-6 md:gap-8 items-center md:items-end w-full">
+            <motion.img
+              initial={{ y: 20, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              src={`${TMDB_IMAGE_BASE_URL}/w500${show.poster_path}`}
+              alt={show.name}
+              className="w-40 sm:w-48 md:w-64 rounded-xl shadow-2xl relative ring-1 ring-white/10 mt-4 md:mt-0 md:translate-y-16"
+            />
+            <motion.div 
+              initial={{ x: -20, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              className="space-y-4 pb-2 md:pb-8 max-w-2xl flex-1 min-w-0 w-full flex flex-col items-center md:items-start text-center md:text-left"
+            >
+              <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold break-words">{show.name}</h1>
+              <div className="flex flex-wrap items-center justify-center md:justify-start gap-3 text-gray-300 text-sm md:text-base font-medium">
+                <span>{new Date(show.first_air_date).getFullYear()}</span>
                   <span>•</span>
                   <span>{show.episode_run_time[0] || 'N/A'} min</span>
                   <span>•</span>
@@ -297,22 +300,18 @@ export default function TVShowDetailPage({
                   ))}
                 </div>
               </motion.div>
-              <motion.button
+              <motion.div
                 initial={{ scale: 0.9, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
-                onClick={handlePlayClick}
-                className="md:absolute md:bottom-0 md:right-0 mt-4 md:mt-0 w-full md:w-auto flex items-center justify-center gap-2 px-6 py-3 bg-primary rounded-lg hover:bg-primary/90 transition-all transform hover:scale-105 shadow-lg"
+                className="pb-0 md:pb-8 w-full md:w-auto"
               >
-                <svg
-                  className="w-5 h-5"
-                  fill="currentColor"
-                  viewBox="0 0 24 24"
+                <button
+                  onClick={handlePlayClick}
+                  className="w-full md:w-auto flex items-center justify-center gap-2 px-8 py-6 bg-[#00e1ff] hover:bg-[#00c8e6] text-black font-bold rounded-full transition-all transform hover:scale-105 shadow-[0_0_20px_rgba(0,225,255,0.3)]"
                 >
-                  <path d="M8 5v14l11-7z" />
-                </svg>
-                <span>Watch Now</span>
-              </motion.button>
-            </div>
+                  <span className="mr-2 text-lg">▶</span> WATCH NOW
+                </button>
+              </motion.div>
           </div>
         </div>
       </div>
@@ -327,117 +326,49 @@ export default function TVShowDetailPage({
           </p>
         </div>
 
-        {/* Video Player Section */}
-        <div id="video-player-section" className="space-y-8">
-          <h2 className="text-3xl font-bold">Watch Now</h2>
-          <div className="grid grid-cols-1 gap-8">
-            {/* Player Container */}
-            <div className="w-full max-w-5xl mx-auto bg-secondary rounded-lg overflow-hidden card-shadow">
-              {isPlaying ? (
-                <div className="aspect-video bg-black flex items-center justify-center">
-                  {streamUrl ? (
-                    <iframe
-                      width="100%"
-                      height="100%"
-                      src={streamUrl}
-                      title="TV Show Player"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                      className="w-full h-full border-0"
-                    />
-                  ) : (
-                    <div className="text-muted-foreground">Source not available</div>
-                  )}
-                </div>
-              ) : (
-                <div
-                  className="aspect-video bg-cover bg-center relative group cursor-pointer hover-effect"
-                  style={{
-                    backgroundImage: `url(${TMDB_IMAGE_BASE_URL}/original${show.backdrop_path})`,
-                  }}
-                  onClick={handlePlayClick}
+        {/* Episode Selection */}
+        <div className="container px-4 md:px-0">
+          <div className="bg-secondary/50 rounded-xl p-6 ring-1 ring-white/10 backdrop-blur-sm max-w-3xl">
+            <h3 className="text-xl font-bold mb-6 flex items-center gap-2">
+              <span className="w-1 h-5 bg-primary rounded-full"></span>
+              Select Episode
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-3">
+                <label className="text-sm font-medium text-gray-400 uppercase tracking-wider">Season</label>
+                <select
+                  value={selectedSeason}
+                  onChange={handleSeasonChange}
+                  className="w-full px-4 py-3 rounded-lg bg-background border border-white/10 focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all"
                 >
-                  <div className="absolute inset-0 bg-black/50 flex items-center justify-center group-hover:bg-black/60 transition-colors">
-                    <div 
-                      className="w-20 h-20 rounded-full bg-white/20 flex items-center justify-center transform group-hover:scale-110 transition-transform"
-                    >
-                      <svg
-                        className="w-10 h-10 text-white"
-                        fill="currentColor"
-                        viewBox="0 0 24 24"
-                      >
-                        <path d="M8 5v14l11-7z" />
-                      </svg>
-                    </div>
-                  </div>
-                </div>
-              )}
+                  {seasons.map((season) => (
+                    <option key={season.id} value={season.season_number}>
+                      Season {season.season_number}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-3">
+                <label className="text-sm font-medium text-gray-400 uppercase tracking-wider">Episode</label>
+                <select
+                  value={selectedEpisode}
+                  onChange={(e) => setSelectedEpisode(Number(e.target.value))}
+                  className="w-full px-4 py-3 rounded-lg bg-background border border-white/10 focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all"
+                >
+                  {episodes.map((episode) => (
+                    <option key={episode.id} value={episode.episode_number}>
+                      Episode {episode.episode_number}: {episode.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
-
-            {/* Streaming Options */}
-            <div className="w-full max-w-5xl mx-auto">
-              <div className="flex flex-wrap justify-center gap-1 md:gap-2">
-                {[
-                  { id: 'trailer', label: 'Trailer', variant: 'red' },
-                  { id: 'vidfast', label: 'Vidfast', variant: 'primary' },
-                  { id: 'vidsrc', label: 'Vidsrc', variant: 'primary' },
-                  { id: '2embed', label: '2embed', variant: 'primary' },
-                  { id: 'embedsu', label: 'Embed.su', variant: 'primary' }
-                ].map((stream) => (
-                  <Button 
-                    key={stream.id}
-                    className={`px-2 py-1 md:px-4 md:py-1.5 text-xs md:text-sm rounded-full transition-all duration-200 ${
-                      activeStream === stream.id 
-                        ? stream.variant === 'red'
-                          ? 'bg-red-600 text-primary-foreground ring-2 ring-red-600 ring-offset-2 ring-offset-background hover:bg-red-700 scale-105'
-                          : 'bg-primary text-primary-foreground ring-2 ring-primary ring-offset-2 ring-offset-background scale-105 shadow-lg'
-                        : stream.variant === 'red'
-                          ? 'hover:bg-red-600/90 hover:text-primary-foreground'
-                          : 'hover:bg-primary/90'
-                    }`}
-                    variant={activeStream === stream.id ? 'default' : 'outline'}
-                    onClick={() => {
-                      setActiveStream(stream.id as StreamSource);
-                      setIsPlaying(true);
-                      document.getElementById('video-player-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    }}
-                  >
-                    {stream.label}
-                  </Button>
-                ))}
-              </div>
-
-              {/* Season and Episode Selection */}
-              <div className="grid grid-cols-2 gap-4 mt-8">
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Season</label>
-                  <select
-                    value={selectedSeason}
-                    onChange={handleSeasonChange}
-                    className="w-full px-4 py-2 rounded-md bg-secondary text-secondary-foreground border-none outline-none ring-2 ring-transparent focus:ring-primary transition-all"
-                  >
-                    {seasons.map((season) => (
-                      <option key={season.id} value={season.season_number}>
-                        Season {season.season_number}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="space-y-2">
-                  <label className="text-sm font-medium">Episode</label>
-                  <select
-                    value={selectedEpisode}
-                    onChange={(e) => setSelectedEpisode(Number(e.target.value))}
-                    className="w-full px-4 py-2 rounded-md bg-secondary text-secondary-foreground border-none outline-none ring-2 ring-transparent focus:ring-primary transition-all"
-                  >
-                    {episodes.map((episode) => (
-                      <option key={episode.id} value={episode.episode_number}>
-                        Episode {episode.episode_number}: {episode.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+            
+            <div className="mt-6 flex justify-end">
+              <Button onClick={handlePlayClick} className="gap-2 px-8 py-6 rounded-full bg-primary hover:bg-primary/90 transition-transform hover:scale-105 shadow-lg">
+                <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg>
+                Play Episode {selectedEpisode}
+              </Button>
             </div>
           </div>
         </div>
@@ -467,6 +398,24 @@ export default function TVShowDetailPage({
           </div>
         )}
       </div>
+
+      <VideoPlayerModal
+        isOpen={isPlaying}
+        onClose={() => setIsPlaying(false)}
+        streamUrl={streamUrl}
+        title={`${show.name} - S${selectedSeason} E${selectedEpisode}`}
+        activeStream={activeStream}
+        onStreamChange={(streamId) => setActiveStream(streamId as StreamSource)}
+        servers={[
+          { id: 'vidfast', label: 'Vidfast (HD)' },
+          { id: 'vidsrc', label: 'Vidsrc' },
+          { id: 'vidsrcme', label: 'Vidsrc.me' },
+          { id: 'smashystream', label: 'SmashyStream' },
+          { id: 'vidbinge', label: 'VidBinge' },
+          { id: '2embed', label: '2embed' },
+          { id: 'trailer', label: 'Trailer' }
+        ]}
+      />
     </motion.div>
   );
 }

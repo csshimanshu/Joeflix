@@ -1,10 +1,18 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
 import { Header } from '@/components/header';
 import { Sidebar } from '@/components/sidebar';
+import { MobileNav } from '@/components/mobile-nav';
 
 const inter = Inter({ subsets: ['latin'] });
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
+  userScalable: false,
+};
 
 export const metadata: Metadata = {
   title: 'JoeFlix - Watch Movies & TV Shows',
@@ -17,10 +25,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="dark">
-      <body className={`${inter.className} flex bg-background text-foreground`}>
+    <html lang="en" className="dark overflow-x-clip">
+      <body className={`${inter.className} flex bg-background text-foreground overflow-x-clip relative`}>
         <Sidebar />
-        <div className="flex flex-1 flex-col lg:pl-64 min-h-screen">
+        <div className="flex flex-1 flex-col lg:pl-64 min-h-screen pb-20 lg:pb-0 min-w-0 w-full">
           <Header />
           <main className="flex-1 w-full">
             {children}
@@ -34,6 +42,7 @@ export default function RootLayout({
             </div>
           </footer>
         </div>
+        <MobileNav />
       </body>
     </html>
   );
